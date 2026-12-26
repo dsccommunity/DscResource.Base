@@ -62,6 +62,66 @@ class ResourceBase
         $this.localizedData = Get-LocalizedDataRecursive @getLocalizedDataRecursiveParameters
     }
 
+    <#
+        Resources that support export override this method and expose static
+        Export() methods on the concrete class. A null filter selects all
+        instances. Return an empty array for no matches and throw on failure.
+    #>
+    hidden [ResourceBase[]] ExportInstances([ResourceBase] $filteringInstance)
+    {
+        throw ($this.localizedData.ExportInstancesMethodNotImplemented -f $this.GetType().Name)
+    }
+
+    <#
+        Build a fresh instance from explicitly selected DSC properties.
+        Never copy the filter. The caller must also omit sensitive strings
+        and check any embedded objects before passing them to this method.
+    #>
+    hidden [ResourceBase] NewExportInstance([System.Collections.Hashtable] $properties)
+    {
+        $resourceType = $this.GetType()
+        $instance = [System.Activator]::CreateInstance($resourceType)
+        $exportable = @{}
+
+        foreach ($property in $resourceType.GetProperties())
+        {
+            if (-not $property.IsDefined([DscProperty], $true))
+            {
+                continue
+            }
+
+            # Clear credentials even if the constructor provided a default.
+            if ($property.PropertyType -in @([PSCredential], [SecureString], [PSCredential[]], [SecureString[]]))
+            {
+                $instance.($property.Name) = $null
+                continue
+            }
+
+            $exportable[$property.Name] = $true
+        }
+
+        foreach ($entry in $properties.GetEnumerator())
+        {
+            if (-not $exportable.ContainsKey($entry.Key))
+            {
+                throw ($this.localizedData.InvalidExportProperty -f $entry.Key, $resourceType.Name)
+            }
+
+            # Check values before PowerShell can convert them to the destination type.
+            foreach ($value in $entry.Value)
+            {
+                if ($value -is [PSCredential] -or $value -is [SecureString])
+                {
+                    throw ($this.localizedData.SensitiveExportValue -f $entry.Key, $resourceType.Name)
+                }
+            }
+
+            $instance.($entry.Key) = $entry.Value
+        }
+
+        return $instance
+    }
+
     [ResourceBase] Get()
     {
         $this.SetCachedKeyProperties()

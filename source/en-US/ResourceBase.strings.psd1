@@ -14,4 +14,7 @@ ConvertFrom-StringData @'
     NoPropertiesToSet = All properties are in desired state. (RB0007)
     ModifyMethodNotImplemented = An override for the method Modify() is not implemented in the resource. (RB0008)
     GetCurrentStateMethodNotImplemented = An override for the method GetCurrentState() is not implemented in the resource. (RB0009)
+    ExportInstancesMethodNotImplemented = Resource '{0}' must override ExportInstances() to support export. (RB0012)
+    InvalidExportProperty = Cannot export property '{0}' of resource '{1}'. Specify a DSC property that does not hold credentials or secure strings. (RB0014)
+    SensitiveExportValue = Cannot export a credential or secure string in property '{0}' of resource '{1}'. (RB0015)
 '@

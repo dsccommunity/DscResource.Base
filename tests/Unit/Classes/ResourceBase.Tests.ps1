@@ -73,6 +73,114 @@ Describe 'ResourceBase' {
     }
 }
 
+Describe 'ResourceBase\ExportInstances()' -Tag 'ExportInstances' {
+    It 'Should throw for a resource without an export implementation' {
+        InModuleScope -ScriptBlock {
+            $mockInstance = [ResourceBase]::new()
+            $mockMessage = $mockInstance.localizedData.ExportInstancesMethodNotImplemented -f 'ResourceBase'
+
+            { $mockInstance.ExportInstances($null) } | Should -Throw -ExpectedMessage $mockMessage
+        }
+    }
+}
+
+Describe 'ResourceBase\NewExportInstance()' -Tag 'NewExportInstance' {
+    BeforeAll {
+        Mock -CommandName Get-ClassName -MockWith {
+            @('ResourceBase')
+        }
+
+        $mockClass = @'
+using module DscResource.Base
+
+class MockExportBase : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+}
+
+class MockExportResource : MockExportBase
+{
+    [DscProperty()]
+    [Nullable[System.Boolean]] $Enabled
+
+    [DscProperty()]
+    [Nullable[System.Int32]] $Count
+
+    [DscProperty()]
+    [System.String] $Login
+
+    [DscProperty()]
+    [PSCredential] $Credential = [PSCredential]::Empty
+
+    [DscProperty()]
+    [SecureString] $Token = [SecureString]::new()
+
+    [DscProperty()]
+    [PSCredential[]] $Accounts
+
+    [DscProperty()]
+    [SecureString[]] $Secrets
+}
+
+[MockExportResource]::new()
+'@
+
+        $mockFilter = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockClass))
+    }
+
+    It 'Should return a new instance of the derived type with inherited keys and explicit false and zero values' {
+        $mockFilter.Name = 'Filter'
+        $mockFilter.Login = 'FilterLogin'
+        $mockFilter.ExcludeDscProperties = @('Name')
+
+        $mockResult = $mockFilter.NewExportInstance(@{
+            Name    = 'Current'
+            Enabled = $false
+            Count   = 0
+        })
+
+        $mockResult.GetType() | Should -Be $mockFilter.GetType()
+        $mockResult.Name | Should -BeExactly 'Current'
+        $mockResult.Enabled | Should -Be $false
+        $mockResult.Count | Should -Be 0
+        $mockResult.Login | Should -BeNullOrEmpty
+        $mockFilter.Name | Should -BeExactly 'Filter'
+    }
+
+    It 'Should clear credential and secure string defaults from the new instance' {
+        $mockResult = $mockFilter.NewExportInstance(@{ Name = 'Current' })
+
+        $mockResult.Credential | Should -BeNullOrEmpty
+        $mockResult.Token | Should -BeNullOrEmpty
+    }
+
+    It 'Should reject the property <MockName> before converting its value' -ForEach @(
+        @{ MockName = 'Unknown' }
+        @{ MockName = 'CachedDesiredState' }
+        @{ MockName = 'credential' }
+        @{ MockName = 'Token' }
+        @{ MockName = 'Accounts' }
+        @{ MockName = 'Secrets' }
+    ) {
+        $mockMessage = $mockFilter.localizedData.InvalidExportProperty -f $MockName, 'MockExportResource'
+
+        { $mockFilter.NewExportInstance(@{ $MockName = 'invalid' }) } | Should -Throw -ExpectedMessage $mockMessage
+    }
+
+    It 'Should reject a credential passed to a string property' {
+        $mockMessage = $mockFilter.localizedData.SensitiveExportValue -f 'Login', 'MockExportResource'
+
+        { $mockFilter.NewExportInstance(@{ Login = [PSCredential]::Empty }) } | Should -Throw -ExpectedMessage $mockMessage
+    }
+
+    It 'Should reject a secure string among other values' {
+        $mockMessage = $mockFilter.localizedData.SensitiveExportValue -f 'Login', 'MockExportResource'
+
+        { $mockFilter.NewExportInstance(@{ Login = @('first', [SecureString]::new()) }) } | Should -Throw -ExpectedMessage $mockMessage
+    }
+}
+
 Describe 'ResourceBase\GetCurrentState()' -Tag 'GetCurrentState' {
     Context 'When the required methods are not overridden' {
         BeforeAll {
