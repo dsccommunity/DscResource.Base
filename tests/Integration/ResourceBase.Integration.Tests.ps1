@@ -26,12 +26,13 @@ BeforeDiscovery {
 Describe 'ResourceBase' {
     Context 'When a resource supports export' {
         BeforeAll {
-            $module = Import-Module -Name "$PSScriptRoot/Fixtures/ExampleSetting/ExampleSetting.psm1" -PassThru
+            $modulePath = "$PSScriptRoot/Fixtures/ExampleSetting/ExampleSetting.psm1"
+            $module = Import-Module -Name $modulePath -PassThru -ErrorAction 'Stop'
             $resourceType = & $module { [ExampleSetting] }
         }
 
         AfterAll {
-            $module | Remove-Module -Force
+            $module | Remove-Module -Force -ErrorAction 'Stop'
         }
 
         It 'Should return all settings as instances of the concrete resource' {
@@ -46,7 +47,6 @@ Describe 'ResourceBase' {
         It 'Should match one key across groups and read the actual value' {
             $filter = $resourceType::new()
             $filter.Name = 'Retries'
-            $filter.Value = 42
             $filter.Credential = [PSCredential]::new('ExampleLogin', [SecureString]::new())
 
             $settings = $resourceType::Export($filter)
@@ -57,11 +57,33 @@ Describe 'ResourceBase' {
 
             foreach ($setting in $settings)
             {
-                $setting.Credential | Should -BeNullOrEmpty
+                ($null -eq $setting.Credential) | Should-BeTrue
             }
 
-            $filter.Value | Should -Be 42
-            $filter.Credential.UserName | Should -BeExactly 'ExampleLogin'
+            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should-BeTrue
+        }
+
+        It 'Should reject a Value filter even if the group matches' {
+            $filter = $resourceType::new()
+            $filter.Group = 'Web'
+            $filter.Value = 0
+
+            $null = { $resourceType::Export($filter) } | Should-Throw -AllowNonTerminatingError
+        }
+
+        It 'Should reject an empty group instead of searching all groups' {
+            $filter = $resourceType::new()
+            $filter.Group = ''
+            $filter.Name = 'Retries'
+
+            $null = { $resourceType::Export($filter) } | Should-Throw -AllowNonTerminatingError
+        }
+
+        It 'Should reject a name that contains only spaces' {
+            $filter = $resourceType::new()
+            $filter.Name = ' '
+
+            $null = { $resourceType::Export($filter) } | Should-Throw -AllowNonTerminatingError
         }
 
         It 'Should apply both keys and keep the result in an array' {

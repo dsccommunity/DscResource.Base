@@ -30,6 +30,16 @@ class ExampleSetting : ResourceBase
         return ([ResourceBase] $this).Get()
     }
 
+    [System.Boolean] Test()
+    {
+        return ([ResourceBase] $this).Test()
+    }
+
+    [void] Set()
+    {
+        ([ResourceBase] $this).Set()
+    }
+
     hidden [System.Collections.Hashtable] GetCurrentState(
         [System.Collections.Hashtable] $properties
     )
@@ -57,9 +67,27 @@ class ExampleSetting : ResourceBase
 
     hidden [ResourceBase[]] ExportInstances([ResourceBase] $filteringInstance)
     {
+        if ($null -ne $filteringInstance)
+        {
+            if ($null -ne $filteringInstance.Value)
+            {
+                throw 'Cannot filter by Value. Use Group or Name.'
+            }
+
+            foreach ($key in @('Group', 'Name'))
+            {
+                $keyValue = $filteringInstance.$key
+
+                if ($null -ne $keyValue -and [System.String]::IsNullOrWhiteSpace($keyValue))
+                {
+                    throw "Supply a nonblank $key or omit it."
+                }
+            }
+        }
+
         $instances = foreach ($groupName in [ExampleSetting]::settings.Keys)
         {
-            if ($null -ne $filteringInstance -and $filteringInstance.Group -and
+            if ($null -ne $filteringInstance -and $null -ne $filteringInstance.Group -and
                 $filteringInstance.Group -ne $groupName)
             {
                 continue
@@ -69,7 +97,7 @@ class ExampleSetting : ResourceBase
 
             foreach ($settingName in $groupSettings.Keys)
             {
-                if ($null -ne $filteringInstance -and $filteringInstance.Name -and
+                if ($null -ne $filteringInstance -and $null -ne $filteringInstance.Name -and
                     $filteringInstance.Name -ne $settingName)
                 {
                     continue

@@ -10,10 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ResourceBase`
   - Add `ExportInstances()` for resources that support Microsoft DSC export
     with or without a filter.
-  - Add `NewExportInstance()` to create a resource instance from selected DSC
-    properties and reject credentials and secure strings.
+  - Add `NewExportInstance()` to check keys and mandatory settings, default
+    `Ensure` to `Present` and keep credentials and secure strings out of exports.
 - Wiki
-  - Explain how to export resources and keep sensitive data out of the results.
+  - Show how to export resources, reject unsupported filters and keep
+    sensitive data out of the results.
 
 ## [2.0.0] - 2025-12-28
 

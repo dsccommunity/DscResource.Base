@@ -15,7 +15,8 @@ and `Set()` behavior.
 Each result describes one existing object. Include the keys that identify it
 and its current settings. Keep values such as `$false` and `0`. Use the filter
 to narrow the search and connect to the target. Read the actual settings
-from the target even when the filter supplies different values.
+from the target. If you cannot apply a requested filter, stop with an error
+before you return any instances.
 
 > [!IMPORTANT]
 > Never export credentials, passwords, authentication usernames, tokens or
@@ -35,10 +36,14 @@ type for the filter and the returned array. Both methods call the same
 instance method, `ExportInstances()`. Override it with the exact parameter
 and return types shown below.
 
+<!-- markdownlint-disable MD013 -->
+
 | Call | What to return |
 | --- | --- |
 | `Export()` | All instances. Pass `$null` to `ExportInstances()`. |
 | `Export($filter)` | Instances that match all supplied filter keys. |
+
+<!-- markdownlint-enable MD013 -->
 
 Document which properties callers can filter on. Leave optional filter keys
 unset by default. A default value can make an omitted key look like a filter.
@@ -53,10 +58,17 @@ This example keeps three settings in memory. Each setting has a group and
 a name. Both groups have a setting called `Retries`, so a caller can select
 that name across groups or narrow the search to one group.
 
+Filter by **Group**, **Name** or both. Omit a key to match all its values.
+Leave **Value** unset. If you supply **Value** or a blank key, the example
+stops with an error. **Credential** is a connection input. The in-memory
+example needs no credentials and leaves that property empty in each result.
+
 Make sure PowerShell can find the built _DscResource.Base_ module. Save this
 code as `ExampleSetting.psm1`. Beside it, create the folder `en-US` and save
 `@{}` in `en-US/ExampleSetting.strings.psd1`. The base class loads that file
 when it creates an instance.
+
+<!-- markdownlint-disable MD013 -->
 
 ```powershell
 using module DscResource.Base
@@ -91,6 +103,16 @@ class ExampleSetting : ResourceBase
         return ([ResourceBase] $this).Get()
     }
 
+    [System.Boolean] Test()
+    {
+        return ([ResourceBase] $this).Test()
+    }
+
+    [void] Set()
+    {
+        ([ResourceBase] $this).Set()
+    }
+
     hidden [System.Collections.Hashtable] GetCurrentState(
         [System.Collections.Hashtable] $properties
     )
@@ -118,9 +140,27 @@ class ExampleSetting : ResourceBase
 
     hidden [ResourceBase[]] ExportInstances([ResourceBase] $filteringInstance)
     {
+        if ($null -ne $filteringInstance)
+        {
+            if ($null -ne $filteringInstance.Value)
+            {
+                throw 'Cannot filter by Value. Use Group or Name.'
+            }
+
+            foreach ($key in @('Group', 'Name'))
+            {
+                $keyValue = $filteringInstance.$key
+
+                if ($null -ne $keyValue -and [System.String]::IsNullOrWhiteSpace($keyValue))
+                {
+                    throw "Supply a nonblank $key or omit it."
+                }
+            }
+        }
+
         $instances = foreach ($groupName in [ExampleSetting]::settings.Keys)
         {
-            if ($null -ne $filteringInstance -and $filteringInstance.Group -and
+            if ($null -ne $filteringInstance -and $null -ne $filteringInstance.Group -and
                 $filteringInstance.Group -ne $groupName)
             {
                 continue
@@ -130,7 +170,7 @@ class ExampleSetting : ResourceBase
 
             foreach ($settingName in $groupSettings.Keys)
             {
-                if ($null -ne $filteringInstance -and $filteringInstance.Name -and
+                if ($null -ne $filteringInstance -and $null -ne $filteringInstance.Name -and
                     $filteringInstance.Name -ne $settingName)
                 {
                     continue
@@ -149,17 +189,23 @@ class ExampleSetting : ResourceBase
 }
 ```
 
+<!-- markdownlint-enable MD013 -->
+
 The example uses `NewExportInstance()` to create a fresh object of the
-derived type for each result. Pass a hashtable of DSC property names and
-values. Other properties keep their constructor defaults, so check that
-those defaults are safe to export.
+derived type for each result. Supply every exportable key and mandatory
+property in the hashtable. The helper rejects missing or null values for
+these properties. If the resource declares **Ensure** and you omit it,
+the helper sets it to `Present`. An explicit state takes precedence.
+Check the constructor defaults of all other properties before export.
 
 > [!NOTE]
 > The helper clears defaults on properties declared as `PSCredential` or
 > `SecureString`, including arrays of those types. It rejects those properties
-> in the hashtable. It also checks the values you pass, including elements
-> of an array, before PowerShell converts them. It cannot recognize a secret
-> stored as text or inspect every nested object. Check those values yourself.
+> in the hashtable, even if they are mandatory. Supply any required credentials
+> separately before applying the configuration. The helper checks values and
+> array elements before conversion and in the result, including constructor
+> defaults. It cannot recognize a secret stored as text or inspect every
+> nested object. Check those values yourself.
 
 ## Check the results
 
