@@ -74,6 +74,7 @@ class ResourceBase
 
     <#
         Build a fresh instance from explicitly selected DSC properties.
+        Supply the keys and mandatory settings of each existing object.
         Never copy the filter. The caller must also omit sensitive strings
         and check any embedded objects before passing them to this method.
     #>
@@ -85,7 +86,9 @@ class ResourceBase
 
         foreach ($property in $resourceType.GetProperties())
         {
-            if (-not $property.IsDefined([DscProperty], $true))
+            $attribute = [System.Attribute]::GetCustomAttribute($property, [DscProperty])
+
+            if ($null -eq $attribute)
             {
                 continue
             }
@@ -97,7 +100,7 @@ class ResourceBase
                 continue
             }
 
-            $exportable[$property.Name] = $true
+            $exportable[$property.Name] = $attribute
         }
 
         foreach ($entry in $properties.GetEnumerator())
@@ -108,18 +111,41 @@ class ResourceBase
             }
 
             # Check values before PowerShell can convert them to the destination type.
-            foreach ($value in $entry.Value)
-            {
-                if ($value -is [PSCredential] -or $value -is [SecureString])
-                {
-                    throw ($this.localizedData.SensitiveExportValue -f $entry.Key, $resourceType.Name)
-                }
-            }
-
+            $this.AssertExportValue($entry.Key, $entry.Value)
             $instance.($entry.Key) = $entry.Value
         }
 
+        foreach ($name in $exportable.Keys)
+        {
+            $attribute = $exportable[$name]
+
+            if ($name -eq 'Ensure' -and -not $properties.ContainsKey($name))
+            {
+                $instance.Ensure = [Ensure]::Present
+            }
+            elseif (($attribute.Key -or $attribute.Mandatory) -and $null -eq $properties[$name])
+            {
+                $message = $this.localizedData.New_ExportInstance_MissingProperty -f $name, $resourceType.Name
+                New-InvalidDataException -ErrorId 'RB0016' -Message $message
+            }
+
+            # Check constructor defaults and the values after type conversion.
+            $this.AssertExportValue($name, $instance.$name)
+        }
+
         return $instance
+    }
+
+    hidden [void] AssertExportValue([System.String] $name, [System.Object] $value)
+    {
+        foreach ($item in $value)
+        {
+            if ($item -is [PSCredential] -or $item -is [SecureString])
+            {
+                $message = $this.localizedData.SensitiveExportValue -f $name, $this.GetType().Name
+                New-InvalidDataException -ErrorId 'RB0015' -Message $message
+            }
+        }
     }
 
     [ResourceBase] Get()
