@@ -161,8 +161,8 @@ class MockExportResource : MockExportBase
                     Count   = 1
                 })
 
-                ($null -eq $mockResult.Credential) | Should-BeTrue
-                ($null -eq $mockResult.Token) | Should-BeTrue
+                ($null -eq $mockResult.Credential) | Should -BeTrue
+                ($null -eq $mockResult.Token) | Should -BeTrue
             }
         }
     }
@@ -205,7 +205,7 @@ class MockExportResource : MockExportBase
 
                 Set-StrictMode -Version 1.0
                 $null = { $mockFilter.NewExportInstance($MockProperties) } |
-                    Should-Throw -ExceptionMessage $mockMessage -AllowNonTerminatingError
+                    Should -Throw -ExpectedMessage $mockMessage
             }
         }
     }
@@ -220,7 +220,7 @@ class MockExportResource : MockExportBase
                     Count   = 0
                 })
 
-                $mockResult.Ensure | Should-Be ([Ensure]::Present)
+                $mockResult.Ensure | Should -Be ([Ensure]::Present)
             }
         }
 
@@ -234,7 +234,43 @@ class MockExportResource : MockExportBase
                     Ensure  = 'Absent'
                 })
 
-                $mockResult.Ensure | Should-Be ([Ensure]::Absent)
+                $mockResult.Ensure | Should -Be ([Ensure]::Absent)
+            }
+        }
+    }
+
+    Context 'When the resource uses a different numeric value for Present' {
+        BeforeAll {
+            $mockAlternateClass = @'
+using module DscResource.Base
+
+enum MockEnsure
+{
+    Present = 0
+    Absent = 1
+}
+
+class MockAlternateResource : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty(Mandatory)]
+    [MockEnsure] $Ensure = [MockEnsure]::Absent
+}
+
+[MockAlternateResource]::new()
+'@
+
+            $mockAlternate = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockAlternateClass))
+        }
+
+        It 'Should select Present by name if Ensure is omitted' {
+            InModuleScope -Parameters @{ MockAlternate = $mockAlternate } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockAlternate.NewExportInstance(@{ Name = 'Current' })
+
+                $mockResult.Ensure.ToString() | Should -BeExactly 'Present'
             }
         }
     }
@@ -265,7 +301,7 @@ class MockExportDefaults : ResourceBase
 
                 Set-StrictMode -Version 1.0
                 $null = { $mockDefaults.NewExportInstance(@{ Name = 'Current' }) } |
-                    Should-Throw -ExceptionMessage $mockMessage -AllowNonTerminatingError
+                    Should -Throw -ExpectedMessage $mockMessage
             }
         }
     }

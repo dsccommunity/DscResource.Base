@@ -57,10 +57,10 @@ Describe 'ResourceBase' {
 
             foreach ($setting in $settings)
             {
-                ($null -eq $setting.Credential) | Should-BeTrue
+                ($null -eq $setting.Credential) | Should -BeTrue
             }
 
-            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should-BeTrue
+            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should -BeTrue
         }
 
         It 'Should reject a Value filter even if the group matches' {
@@ -68,7 +68,7 @@ Describe 'ResourceBase' {
             $filter.Group = 'Web'
             $filter.Value = 0
 
-            $null = { $resourceType::Export($filter) } | Should-Throw -AllowNonTerminatingError
+            $null = { $resourceType::Export($filter) } | Should -Throw
         }
 
         It 'Should reject an empty group instead of searching all groups' {
@@ -76,14 +76,14 @@ Describe 'ResourceBase' {
             $filter.Group = ''
             $filter.Name = 'Retries'
 
-            $null = { $resourceType::Export($filter) } | Should-Throw -AllowNonTerminatingError
+            $null = { $resourceType::Export($filter) } | Should -Throw
         }
 
         It 'Should reject a name that contains only spaces' {
             $filter = $resourceType::new()
             $filter.Name = ' '
 
-            $null = { $resourceType::Export($filter) } | Should-Throw -AllowNonTerminatingError
+            $null = { $resourceType::Export($filter) } | Should -Throw
         }
 
         It 'Should apply both keys and keep the result in an array' {

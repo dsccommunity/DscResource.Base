@@ -121,7 +121,7 @@ class ResourceBase
 
             if ($name -eq 'Ensure' -and -not $properties.ContainsKey($name))
             {
-                $instance.Ensure = [Ensure]::Present
+                $instance.Ensure = 'Present'
             }
             elseif (($attribute.Key -or $attribute.Mandatory) -and $null -eq $properties[$name])
             {
