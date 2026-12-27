@@ -46,10 +46,16 @@ tell you which properties to export.
 
 ## Implement both calls
 
-Declare both static methods on the resource class. Use the resource's own
-type for the filter and the returned array. Both methods call the same
-instance method, `ExportInstances()`. Override it with the exact parameter
-and return types shown below.
+Declare both static `Export()` methods on your resource class. Use the
+resource type for the filter and the array of results. Both methods call
+`ExportInstances()`. Override this method to find the matching objects.
+Use the parameter and return types shown in the example below.
+
+Your resource inherits `NewExportInstance()` from `ResourceBase`. In
+`ExportInstances()`, call `$this.NewExportInstance()` once for each
+matching object. Pass a hashtable with the property names and values
+you want to export. Each call returns a new instance of your resource
+class.
 
 <!-- markdownlint-disable MD013 -->
 
@@ -235,14 +241,16 @@ class ExampleSetting : ResourceBase
 
 <!-- markdownlint-enable MD013 -->
 
-The example uses `NewExportInstance()` to create a fresh object of the
-derived type for each result. Supply every exportable key and mandatory
-property in the hashtable. The helper rejects missing or null values for
-these properties. If the resource declares **Ensure** and you omit it,
-the helper sets it to `Present`. An explicit state takes precedence.
-Check the constructor defaults of all other properties before export.
-Use nullable value types such as `[Nullable[System.Int32]]` so you can
-distinguish an unread setting from an actual value of `0` or `$false`.
+In this example, pass **Group**, **Name** and **Value** to
+`NewExportInstance()` for each matching setting. If you omit any of
+these properties or pass `$null`, the export stops. The error message
+lists the properties that need a value.
+
+If your resource declares **Ensure** and you omit it from the hashtable,
+the exported instance has **Ensure** set to `Present`. Check the defaults
+that your constructor assigns to other properties. Use nullable types such as
+`[Nullable[System.Int32]]` and `[Nullable[System.Boolean]]` to distinguish
+a setting you did not read from a value of `0` or `$false`.
 
 ## Check the results
 
@@ -288,10 +296,11 @@ the credential and login properties empty.
 
 ## Export a required property as null
 
-A backup service can list jobs and their destinations without revealing
-the password for the account that runs each job. If users must specify
-the account when they configure the job, you can keep the property
-mandatory and explicitly permit null.
+Suppose a backup job requires a credential to run. You can list the job
+and its destination without reading the password. To export the job with
+an empty credential, keep **RunAsCredential** mandatory and add
+`[AllowNull()]`. The property must appear in the exported JSON, but its
+value can be `null`.
 
 ```powershell
 [DscProperty(Mandatory)]
@@ -299,10 +308,11 @@ mandatory and explicitly permit null.
 [PSCredential] $RunAsCredential
 ```
 
-You can use a credential from `Export($filter)` to connect to the service.
-Pass only safe settings to `NewExportInstance()`. Omit **RunAsCredential**
-from the hashtable, even if its value is `$null`. The helper rejects any
-entry for a sensitive property.
+If the backup service requires a login, use the connection credential
+from `Export($filter)` to list the jobs. For each job, pass only **Name**
+and **Destination** to `NewExportInstance()`. Leave **RunAsCredential**
+out of the hashtable. Even `RunAsCredential = $null` stops the export
+with error `RB0014`.
 
 ```powershell
 $this.NewExportInstance(@{
@@ -311,8 +321,10 @@ $this.NewExportInstance(@{
 })
 ```
 
-The helper clears sensitive defaults on the new instance. The PowerShell
-adapter returns these properties for a job named `Nightly`.
+The new instance has **RunAsCredential** set to `$null`, even if your
+class defines a default credential. For a job named `Nightly`, the
+_Microsoft DSC_ `3.4.0-preview.6` development build returned these
+values in the `properties` section of the exported JSON.
 
 ```json
 {
@@ -322,18 +334,29 @@ adapter returns these properties for a job named `Nightly`.
 }
 ```
 
-The exported JSON **includes** the property. Omitting it would leave out
-a required member of the desired-state schema. `[AllowNull()]` permits
-the value `null` and keeps the property in the schema's required list.
-The _Microsoft DSC_ `3.4.0-preview.6` development build checked exports
-against this schema. Earlier versions did not enforce all these checks.
+In the configuration, `[DscProperty(Mandatory)]` requires the property
+to be present. `[AllowNull()]` permits `null` as its value. The same
+development build checked both the exported JSON and the configuration
+input against these rules. Earlier versions did not enforce all these
+checks.
 
-The same rule applies to `SecureString`, arrays and generic collections
-with `PSCredential` or `SecureString` as a direct type argument. Declare
-`[AllowNull()]` on each mandatory sensitive property that can be empty.
-The helper reports `RB0016` for a sensitive key or a mandatory sensitive
-property without this attribute. Other keys and mandatory settings still
-require values. An optional credential can be absent or null in the JSON.
+## Choose how to declare a credential
+
+Leave `PSCredential` and `SecureString` properties out of the hashtable
+you pass to `NewExportInstance()`. The same rules apply to arrays and
+generic collections that declare either type directly, such as
+`[PSCredential[]]` and `[System.Collections.Generic.List[SecureString]]`.
+
+- **Optional property.** The exported JSON can omit the property or
+  include it with the value `null`.
+- **Mandatory property.** Add `[AllowNull()]` to each property that can
+  be empty. If a mandatory credential or secure string lacks this
+  attribute, the export stops with error `RB0016`.
+- **Key property.** Use a key that you can safely export. A credential
+  or secure string as a key causes error `RB0016` even with
+  `[AllowNull()]`.
+
+Supply values for all other keys and mandatory settings.
 
 > [!WARNING]
 > _Microsoft DSC_ can also pass an explicit null to the resource during
@@ -346,6 +369,9 @@ compilation. An explicit null compiles, but the Local Configuration
 Manager rejects it during application before any resource method runs.
 This also happens with `[AllowNull()]`. Supply a valid credential.
 
-The helper checks values before conversion and in the result, including
-array elements and the immediate keys and values of dictionaries. Check
-deeper objects and sensitive text, including sign-in names, yourself.
+## Check for secrets before you export
+
+Before you call `NewExportInstance()`, check the values you plan to
+export. Remove sign-in names, passwords and other secrets stored as text.
+Check nested objects and collections too. For example, a dictionary can
+contain a connection string with a password.
