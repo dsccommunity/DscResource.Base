@@ -38,10 +38,10 @@ Describe 'ResourceBase' {
         It 'Should return all settings as instances of the concrete resource' {
             $settings = $resourceType::Export()
 
-            $settings.GetType() | Should -Be $resourceType.MakeArrayType()
-            $settings | Should -HaveCount 3
-            $settings.Group | Should -Contain 'Mail'
-            $settings.Group | Should -Contain 'Web'
+            Should-HaveType -Actual $settings -Expected $resourceType.MakeArrayType()
+            $settings | Should-BeCollection -Count 3
+            $settings.Group | Should-ContainCollection -Expected 'Mail'
+            $settings.Group | Should-ContainCollection -Expected 'Web'
         }
 
         It 'Should match one key across groups and read the actual value' {
@@ -51,16 +51,16 @@ Describe 'ResourceBase' {
 
             $settings = $resourceType::Export($filter)
 
-            $settings | Should -HaveCount 2
-            ($settings | Where-Object -Property Group -EQ 'Mail').Value | Should -Be 3
-            ($settings | Where-Object -Property Group -EQ 'Web').Value | Should -Be 0
+            $settings | Should-BeCollection -Count 2
+            ($settings | Where-Object -Property Group -EQ 'Mail').Value | Should-Be -Expected 3
+            ($settings | Where-Object -Property Group -EQ 'Web').Value | Should-Be -Expected 0
 
             foreach ($setting in $settings)
             {
-                ($null -eq $setting.Credential) | Should -BeTrue
+                $setting.Credential | Should-BeNull
             }
 
-            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should -BeTrue
+            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should-BeTrue
         }
 
         It 'Should reject a Value filter even if the group matches' {
@@ -68,7 +68,7 @@ Describe 'ResourceBase' {
             $filter.Group = 'Web'
             $filter.Value = 0
 
-            $null = { $resourceType::Export($filter) } | Should -Throw
+            $null = { $resourceType::Export($filter) } | Should-Throw
         }
 
         It 'Should reject an empty group instead of searching all groups' {
@@ -76,14 +76,14 @@ Describe 'ResourceBase' {
             $filter.Group = ''
             $filter.Name = 'Retries'
 
-            $null = { $resourceType::Export($filter) } | Should -Throw
+            $null = { $resourceType::Export($filter) } | Should-Throw
         }
 
         It 'Should reject a name that contains only spaces' {
             $filter = $resourceType::new()
             $filter.Name = ' '
 
-            $null = { $resourceType::Export($filter) } | Should -Throw
+            $null = { $resourceType::Export($filter) } | Should-Throw
         }
 
         It 'Should apply both keys and keep the result in an array' {
@@ -93,10 +93,10 @@ Describe 'ResourceBase' {
 
             $settings = $resourceType::Export($filter)
 
-            $settings.GetType() | Should -Be $resourceType.MakeArrayType()
-            $settings | Should -HaveCount 1
-            $settings[0].Group | Should -Be 'Web'
-            $settings[0].Name | Should -Be 'Retries'
+            Should-HaveType -Actual $settings -Expected $resourceType.MakeArrayType()
+            $settings | Should-BeCollection -Count 1
+            $settings[0].Group | Should-Be -Expected 'Web'
+            $settings[0].Name | Should-Be -Expected 'Retries'
         }
 
         It 'Should return an empty array for an unmatched group' {
@@ -105,8 +105,8 @@ Describe 'ResourceBase' {
 
             $settings = $resourceType::Export($filter)
 
-            $settings.GetType() | Should -Be $resourceType.MakeArrayType()
-            $settings.Length | Should -Be 0
+            Should-HaveType -Actual $settings -Expected $resourceType.MakeArrayType()
+            $settings.Length | Should-Be -Expected 0
         }
     }
 }

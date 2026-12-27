@@ -30,13 +30,15 @@ BeforeAll {
 
     $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
     $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
 }
 
 AfterAll {
     $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
     $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
 
     # Unload the module being tested so that it doesn't impact any other tests.
     Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
@@ -48,7 +50,7 @@ Describe 'Resolve-Reason' -Tag 'Private' {
             InModuleScope -ScriptBlock {
                 $result = Resolve-Reason -Property @() -ResourceName 'MyResource'
 
-                $result | Should -HaveCount 0
+                $result | Should-BeCollection -Count 0
             }
         }
     }
@@ -58,7 +60,7 @@ Describe 'Resolve-Reason' -Tag 'Private' {
             InModuleScope -ScriptBlock {
                 $result = Resolve-Reason -Property $null -ResourceName 'MyResource'
 
-                $result | Should -HaveCount 0
+                $result | Should-BeCollection -Count 0
             }
         }
     }
@@ -81,13 +83,13 @@ Describe 'Resolve-Reason' -Tag 'Private' {
 
                 $result = Resolve-Reason -Property $mockProperties -ResourceName 'MyResource'
 
-                $result | Should -HaveCount 2
+                $result | Should-BeCollection -Count 2
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty1'
-                $result.Phrase | Should -Contain 'The property MyResourceProperty1 should be "MyNewValue1", but was "MyValue1"'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty1'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty1 should be "MyNewValue1", but was "MyValue1"'
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty2'
-                $result.Phrase | Should -Contain 'The property MyResourceProperty2 should be ["MyNewValue2","MyNewValue3"], but was ["MyValue2","MyValue3"]'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty2'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty2 should be ["MyNewValue2","MyNewValue3"], but was ["MyValue2","MyValue3"]'
             }
         }
     }
@@ -110,13 +112,13 @@ Describe 'Resolve-Reason' -Tag 'Private' {
 
                 $result = $mockProperties | Resolve-Reason -ResourceName 'MyResource'
 
-                $result | Should -HaveCount 2
+                $result | Should-BeCollection -Count 2
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty1'
-                $result.Phrase | Should -Contain 'The property MyResourceProperty1 should be "MyNewValue1", but was "MyValue1"'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty1'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty1 should be "MyNewValue1", but was "MyValue1"'
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty2'
-                $result.Phrase | Should -Contain 'The property MyResourceProperty2 should be ["MyNewValue2","MyNewValue3"], but was ["MyValue2","MyValue3"]'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty2'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty2 should be ["MyNewValue2","MyNewValue3"], but was ["MyValue2","MyValue3"]'
             }
         }
     }
@@ -144,10 +146,10 @@ Describe 'Resolve-Reason' -Tag 'Private' {
 
                     $result = Resolve-Reason -Property $mockProperties -ResourceName 'MyResource'
 
-                    $result | Should -HaveCount 1
+                    $result | Should-BeCollection -Count 1
 
-                    $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty1'
-                    $result.Phrase | Should -Contain 'The property MyResourceProperty1 should be "", but was "MyValue1"'
+                    $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty1'
+                    $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty1 should be "", but was "MyValue1"'
                 }
             }
         }
@@ -177,10 +179,10 @@ Describe 'Resolve-Reason' -Tag 'Private' {
 
                     $result = Resolve-Reason -Property $mockProperties -ResourceName 'MyResource'
 
-                    $result | Should -HaveCount 1
+                    $result | Should-BeCollection -Count 1
 
-                    $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty1'
-                    $result.Phrase | Should -Contain 'The property MyResourceProperty1 should be "MyValue1", but was ""'
+                    $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty1'
+                    $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty1 should be "MyValue1", but was ""'
                 }
             }
         }
@@ -199,10 +201,10 @@ Describe 'Resolve-Reason' -Tag 'Private' {
 
                 $result = Resolve-Reason -Property $mockProperties -ResourceName 'MyResource'
 
-                $result | Should -HaveCount 1
+                $result | Should-BeCollection -Count 1
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourcePathProperty'
-                $result.Phrase | Should -Contain 'The property MyResourcePathProperty should be "C:\Temp\MyFolder", but was "C:\Temp\MyNewFolder"'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourcePathProperty'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourcePathProperty should be "C:\Temp\MyFolder", but was "C:\Temp\MyNewFolder"'
             }
         }
     }

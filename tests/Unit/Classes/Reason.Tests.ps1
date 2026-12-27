@@ -30,13 +30,15 @@ BeforeAll {
 
     $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
     $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
 }
 
 AfterAll {
     $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
     $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
 
     # Unload the module being tested so that it doesn't impact any other tests.
     Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
@@ -51,8 +53,9 @@ Describe 'Reason' -Tag 'Reason' {
         }
 
         It 'Should be of the correct type' {
-            $mockReasonInstance | Should -Not -BeNullOrEmpty
-            $mockReasonInstance.GetType().Name | Should -Be 'Reason'
+            $mockReasonType = InModuleScope -ScriptBlock { [Reason] }
+
+            Should-HaveType -Actual $mockReasonInstance -Expected $mockReasonType
         }
     }
 
@@ -63,7 +66,7 @@ Describe 'Reason' -Tag 'Reason' {
         }
 
         It 'Should be able read the values from instance' {
-            $mockReasonInstance.Code | Should -Be ('{0}:{0}:Ensure' -f 'Reason')
+            $mockReasonInstance.Code | Should-Be -Expected ('{0}:{0}:Ensure' -f 'Reason')
             $mockReasonInstance.Phrase = 'It should be absent, but it was present.'
         }
     }

@@ -30,13 +30,15 @@ BeforeAll {
 
     $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
     $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
 }
 
 AfterAll {
     $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
     $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
 
     # Unload the module being tested so that it doesn't impact any other tests.
     Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
@@ -46,28 +48,28 @@ Describe 'ResourceBase' {
     Context 'When class is instantiated' {
         It 'Should not throw an exception' {
             InModuleScope -ScriptBlock {
-                { [ResourceBase]::new() } | Should -Not -Throw
+                $null = & ({ [ResourceBase]::new() })
             }
         }
 
         It 'Should have a default or empty constructor' {
             InModuleScope -ScriptBlock {
                 $instance = [ResourceBase]::new()
-                $instance | Should -Not -BeNullOrEmpty
+                $instance | Should-NotBeNull
             }
         }
 
         It 'Should have a constructor that takes one string argument' {
             InModuleScope -ScriptBlock {
                 $instance = [ResourceBase]::new($TestDrive)
-                $instance | Should -Not -BeNullOrEmpty
+                $instance | Should-NotBeNull
             }
         }
 
         It 'Should be the correct type' {
             InModuleScope -ScriptBlock {
                 $instance = [ResourceBase]::new()
-                $instance.GetType().Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $instance -Expected ([ResourceBase])
             }
         }
     }
@@ -79,7 +81,7 @@ Describe 'ResourceBase\ExportInstances()' -Tag 'ExportInstances' {
             $mockInstance = [ResourceBase]::new()
             $mockMessage = $mockInstance.localizedData.ExportInstancesMethodNotImplemented -f 'ResourceBase'
 
-            { $mockInstance.ExportInstances($null) } | Should -Throw -ExpectedMessage $mockMessage
+            $null = { $mockInstance.ExportInstances($null) } | Should-Throw -ExceptionMessage $mockMessage
         }
     }
 }
@@ -146,17 +148,19 @@ class MockExportResource : MockExportBase
             Count   = 0
         })
 
-        $mockResult.GetType() | Should -Be $mockFilter.GetType()
-        $mockResult.Name | Should -BeExactly 'Current'
-        $mockResult.Enabled | Should -Be $false
-        $mockResult.Count | Should -Be 0
-        $mockResult.Login | Should -BeNullOrEmpty
-        $mockFilter.Name | Should -BeExactly 'Filter'
+        Should-HaveType -Actual $mockResult -Expected $mockFilter.GetType()
+        $mockResult.Name | Should-BeString -CaseSensitive -Expected 'Current'
+        $mockResult.Enabled | Should-BeFalse
+        $mockResult.Count | Should-Be -Expected 0
+        $mockResult.Login | Should-BeNull
+        $mockFilter.Name | Should-BeString -CaseSensitive -Expected 'Filter'
     }
 
     Context 'When the constructor sets optional credentials' {
         It 'Should clear credential and secure string defaults from the new instance' {
-            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockFilter = $mockFilter
+            } -ScriptBlock {
                 Set-StrictMode -Version 1.0
                 $mockResult = $mockFilter.NewExportInstance(@{
                     Name    = 'Current'
@@ -164,8 +168,8 @@ class MockExportResource : MockExportBase
                     Count   = 1
                 })
 
-                ($null -eq $mockResult.Credential) | Should -BeTrue
-                ($null -eq $mockResult.Token) | Should -BeTrue
+                $mockResult.Credential | Should-BeNull
+                $mockResult.Token | Should-BeNull
             }
         }
     }
@@ -191,23 +195,30 @@ class MockRequiredCredential : ResourceBase
         }
 
         It 'Should reject an export that cannot include the required credential' {
-            InModuleScope -Parameters @{ MockRequired = $mockRequired } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockRequired = $mockRequired
+            } -ScriptBlock {
                 $mockMessage = $mockRequired.localizedData.New_ExportInstance_MissingProperty -f
                     'Credential', 'MockRequiredCredential'
 
                 Set-StrictMode -Version 1.0
-                { $mockRequired.NewExportInstance(@{ Name = 'Current' }) } |
-                    Should -Throw -ExpectedMessage $mockMessage
+                $null = {
+                    $mockRequired.NewExportInstance(@{
+                        Name = 'Current'
+                    })
+                } | Should-Throw -ExceptionMessage $mockMessage
             }
         }
 
         It 'Should identify the missing key and credential together' {
-            InModuleScope -Parameters @{ MockRequired = $mockRequired } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockRequired = $mockRequired
+            } -ScriptBlock {
                 $mockMessage = $mockRequired.localizedData.New_ExportInstance_MissingProperty -f
                     'Credential, Name', 'MockRequiredCredential'
 
                 Set-StrictMode -Version 1.0
-                { $mockRequired.NewExportInstance(@{}) } | Should -Throw -ExpectedMessage $mockMessage
+                $null = { $mockRequired.NewExportInstance(@{}) } | Should-Throw -ExceptionMessage $mockMessage
             }
         }
     }
@@ -275,7 +286,9 @@ class MockExportCollections : ResourceBase
 [MockExportCollections]::new()
 '@
 
-            $mockCollections = InModuleScope -Parameters @{ MockCredential = $mockCredential } -ScriptBlock (
+            $mockCollections = InModuleScope -Parameters @{
+                MockCredential = $mockCredential
+            } -ScriptBlock (
                 [ScriptBlock]::Create($mockCollectionClass)
             )
 
@@ -298,22 +311,24 @@ class MockExportCollections : ResourceBase
                 MockUserName    = $mockUserName
                 MockPassword    = $mockPassword
             } -ScriptBlock {
-                ($mockCollections.Accounts[0].UserName -ceq $mockUserName) | Should -BeTrue
-                ($mockCollections.Accounts[0].Password.Length -gt 0) | Should -BeTrue
-                ($mockCollections.Tokens[0].Length -gt 0) | Should -BeTrue
+                ($mockCollections.Accounts[0].UserName -ceq $mockUserName) | Should-BeTrue
+                ($mockCollections.Accounts[0].Password.Length -gt 0) | Should-BeTrue
+                ($mockCollections.Tokens[0].Length -gt 0) | Should-BeTrue
 
                 Set-StrictMode -Version 1.0
-                $mockResult = $mockCollections.NewExportInstance(@{ Name = 'Current' })
+                $mockResult = $mockCollections.NewExportInstance(@{
+                    Name = 'Current'
+                })
 
-                ($mockResult.Name -ceq 'Current') | Should -BeTrue
-                ($null -eq $mockResult.Credential) | Should -BeTrue
-                ($null -eq $mockResult.Accounts) | Should -BeTrue
-                ($null -eq $mockResult.Tokens) | Should -BeTrue
-                ($null -eq $mockResult.Secrets) | Should -BeTrue
+                ($mockResult.Name -ceq 'Current') | Should-BeTrue
+                $mockResult.Credential | Should-BeNull
+                Should-BeNull -Actual $mockResult.Accounts
+                Should-BeNull -Actual $mockResult.Tokens
+                Should-BeNull -Actual $mockResult.Secrets
 
                 $mockJson = ConvertTo-Json -InputObject $mockResult -Depth 6 -Compress
-                $mockJson.Contains($mockUserName) | Should -BeFalse
-                $mockJson.Contains($mockPassword) | Should -BeFalse
+                $mockJson.Contains($mockUserName) | Should-BeFalse
+                $mockJson.Contains($mockPassword) | Should-BeFalse
             }
         }
 
@@ -335,17 +350,19 @@ class MockExportCollections : ResourceBase
                 $mockError = {
                     $mockCollections.NewExportInstance($mockProperties) |
                         ForEach-Object -Process { $mockOutput.Add($_) }
-                } | Should -Throw -PassThru
+                } | Should-Throw
 
-                $mockOutput.Count | Should -Be 0
+                $mockOutput.Count | Should-Be -Expected 0
 
                 # Compare the complete message without printing its contents on failure.
-                ($mockError.Exception.Message -ceq $mockExpected) | Should -BeTrue
+                ($mockError.Exception.Message -ceq $mockExpected) | Should-BeTrue
             }
         }
 
         It 'Should reject even an empty list declared to hold credentials' {
-            InModuleScope -Parameters @{ MockCollections = $mockCollections } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockCollections = $mockCollections
+            } -ScriptBlock {
                 $mockMessage = $mockCollections.localizedData.InvalidExportProperty -f
                     'Accounts', 'MockExportCollections'
                 $mockProperties = @{
@@ -354,7 +371,7 @@ class MockExportCollections : ResourceBase
                 }
 
                 Set-StrictMode -Version 1.0
-                { $mockCollections.NewExportInstance($mockProperties) } | Should -Throw -ExpectedMessage $mockMessage
+                $null = { $mockCollections.NewExportInstance($mockProperties) } | Should-Throw -ExceptionMessage $mockMessage
             }
         }
     }
@@ -371,7 +388,9 @@ class MockExportCollections : ResourceBase
                 }
                 @{
                     MockCase     = 'a secure string in a key'
-                    MockSettings = @{ ([SecureString]::new()) = 'safe' }
+                    MockSettings = @{
+                        ([SecureString]::new()) = 'safe'
+                    }
                 }
             )
         }
@@ -390,21 +409,25 @@ class MockExportCollections : ResourceBase
                 }
 
                 Set-StrictMode -Version 1.0
-                { $mockFilter.NewExportInstance($mockProperties) } | Should -Throw -ExpectedMessage $mockMessage
+                $null = { $mockFilter.NewExportInstance($mockProperties) } | Should-Throw -ExceptionMessage $mockMessage
             }
         }
 
         It 'Should keep ordinary dictionary values' {
-            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockFilter = $mockFilter
+            } -ScriptBlock {
                 Set-StrictMode -Version 1.0
                 $mockResult = $mockFilter.NewExportInstance(@{
                     Name     = 'Current'
                     Enabled  = $false
                     Count    = 0
-                    Settings = @{ Retries = 0 }
+                    Settings = @{
+                        Retries = 0
+                    }
                 })
 
-                $mockResult.Settings.Retries | Should -Be 0
+                $mockResult.Settings.Retries | Should-Be -Expected 0
             }
         }
     }
@@ -447,14 +470,16 @@ class MockExportCollections : ResourceBase
 
                 Set-StrictMode -Version 1.0
                 $null = { $mockFilter.NewExportInstance($MockProperties) } |
-                    Should -Throw -ExpectedMessage $mockMessage
+                    Should-Throw -ExceptionMessage $mockMessage
             }
         }
     }
 
     Context 'When the resource declares Ensure' {
         It 'Should report an existing instance as present by default' {
-            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockFilter = $mockFilter
+            } -ScriptBlock {
                 Set-StrictMode -Version 1.0
                 $mockResult = $mockFilter.NewExportInstance(@{
                     Name    = 'Current'
@@ -462,12 +487,14 @@ class MockExportCollections : ResourceBase
                     Count   = 0
                 })
 
-                $mockResult.Ensure | Should -Be ([Ensure]::Present)
+                $mockResult.Ensure | Should-Be -Expected ([Ensure]::Present)
             }
         }
 
         It 'Should preserve an explicit state' {
-            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockFilter = $mockFilter
+            } -ScriptBlock {
                 Set-StrictMode -Version 1.0
                 $mockResult = $mockFilter.NewExportInstance(@{
                     Name    = 'Current'
@@ -476,7 +503,7 @@ class MockExportCollections : ResourceBase
                     Ensure  = 'Absent'
                 })
 
-                $mockResult.Ensure | Should -Be ([Ensure]::Absent)
+                $mockResult.Ensure | Should-Be -Expected ([Ensure]::Absent)
             }
         }
     }
@@ -508,11 +535,15 @@ class MockAlternateResource : ResourceBase
         }
 
         It 'Should select Present by name if Ensure is omitted' {
-            InModuleScope -Parameters @{ MockAlternate = $mockAlternate } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockAlternate = $mockAlternate
+            } -ScriptBlock {
                 Set-StrictMode -Version 1.0
-                $mockResult = $mockAlternate.NewExportInstance(@{ Name = 'Current' })
+                $mockResult = $mockAlternate.NewExportInstance(@{
+                    Name = 'Current'
+                })
 
-                $mockResult.Ensure.ToString() | Should -BeExactly 'Present'
+                $mockResult.Ensure.ToString() | Should-BeString -CaseSensitive -Expected 'Present'
             }
         }
     }
@@ -538,39 +569,68 @@ class MockExportDefaults : ResourceBase
         }
 
         It 'Should reject a credential in the default array' {
-            InModuleScope -Parameters @{ MockDefaults = $mockDefaults } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockDefaults = $mockDefaults
+            } -ScriptBlock {
                 $mockMessage = $mockDefaults.localizedData.SensitiveExportValue -f 'Metadata', 'MockExportDefaults'
 
                 Set-StrictMode -Version 1.0
-                $null = { $mockDefaults.NewExportInstance(@{ Name = 'Current' }) } |
-                    Should -Throw -ExpectedMessage $mockMessage
+                $null = {
+                    $mockDefaults.NewExportInstance(@{
+                        Name = 'Current'
+                    })
+                } | Should-Throw -ExceptionMessage $mockMessage
             }
         }
     }
 
     It 'Should reject the property <MockName> before converting its value' -ForEach @(
-        @{ MockName = 'Unknown' }
-        @{ MockName = 'CachedDesiredState' }
-        @{ MockName = 'credential' }
-        @{ MockName = 'Token' }
-        @{ MockName = 'Accounts' }
-        @{ MockName = 'Secrets' }
+        @{
+            MockName = 'Unknown'
+        }
+        @{
+            MockName = 'CachedDesiredState'
+        }
+        @{
+            MockName = 'credential'
+        }
+        @{
+            MockName = 'Token'
+        }
+        @{
+            MockName = 'Accounts'
+        }
+        @{
+            MockName = 'Secrets'
+        }
     ) {
         $mockMessage = $mockFilter.localizedData.InvalidExportProperty -f $MockName, 'MockExportResource'
 
-        { $mockFilter.NewExportInstance(@{ $MockName = 'invalid' }) } | Should -Throw -ExpectedMessage $mockMessage
+        $null = {
+            $mockFilter.NewExportInstance(@{
+                $MockName = 'invalid'
+            })
+        } | Should-Throw -ExceptionMessage $mockMessage
     }
 
     It 'Should reject a credential passed to a string property' {
         $mockMessage = $mockFilter.localizedData.SensitiveExportValue -f 'Login', 'MockExportResource'
 
-        { $mockFilter.NewExportInstance(@{ Login = [PSCredential]::Empty }) } | Should -Throw -ExpectedMessage $mockMessage
+        $null = {
+            $mockFilter.NewExportInstance(@{
+                Login = [PSCredential]::Empty
+            })
+        } | Should-Throw -ExceptionMessage $mockMessage
     }
 
     It 'Should reject a secure string among other values' {
         $mockMessage = $mockFilter.localizedData.SensitiveExportValue -f 'Login', 'MockExportResource'
 
-        { $mockFilter.NewExportInstance(@{ Login = @('first', [SecureString]::new()) }) } | Should -Throw -ExpectedMessage $mockMessage
+        $null = {
+            $mockFilter.NewExportInstance(@{
+                Login = @('first', [SecureString]::new())
+            })
+        } | Should-Throw -ExceptionMessage $mockMessage
     }
 }
 
@@ -584,7 +644,7 @@ Describe 'ResourceBase\GetCurrentState()' -Tag 'GetCurrentState' {
 
         Context 'When there is no override for the method GetCurrentState' {
             It 'Should throw the correct error' {
-                { $mockResourceBaseInstance.GetCurrentState(@{}) } | Should -Throw $mockResourceBaseInstance.GetCurrentStateMethodNotImplemented
+                $null = { $mockResourceBaseInstance.GetCurrentState(@{}) } | Should-Throw -ExceptionMessage $mockResourceBaseInstance.GetCurrentStateMethodNotImplemented
             }
         }
     }
@@ -601,7 +661,7 @@ Describe 'ResourceBase\Modify()' -Tag 'Modify' {
 
         Context 'When there is no override for the method Modify' {
             It 'Should throw the correct error' {
-                { $mockResourceBaseInstance.Modify(@{}) } | Should -Throw $mockResourceBaseInstance.ModifyMethodNotImplemented
+                $null = { $mockResourceBaseInstance.Modify(@{}) } | Should-Throw -ExceptionMessage $mockResourceBaseInstance.ModifyMethodNotImplemented
             }
         }
     }
@@ -619,7 +679,7 @@ Describe 'ResourceBase\AssertProperties()' -Tag 'AssertProperties' {
             MyProperty1 = 'MyValue1'
         }
 
-        { $mockResourceBaseInstance.AssertProperties($mockDesiredState) } | Should -Not -Throw
+        $null = & ({ $mockResourceBaseInstance.AssertProperties($mockDesiredState) })
     }
 }
 
@@ -635,7 +695,7 @@ Describe 'ResourceBase\NormalizeProperties()' -Tag 'NormalizeProperties' {
             MyProperty1 = 'MyValue1'
         }
 
-        { $mockResourceBaseInstance.NormalizeProperties($mockDesiredState) } | Should -Not -Throw
+        $null = & ({ $mockResourceBaseInstance.NormalizeProperties($mockDesiredState) })
     }
 }
 
@@ -702,8 +762,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
         It 'Should have correctly instantiated the resource class' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
             }
         }
 
@@ -721,7 +780,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
                 InModuleScope -ScriptBlock {
                     $mockResourceBaseInstance.Assert()
 
-                    $script:assertPropertiesMethodCount | Should -Be 1
+                    $script:assertPropertiesMethodCount | Should-Be -Expected 1
                 }
             }
         }
@@ -791,8 +850,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
         It 'Should have correctly instantiated the resource class' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
             }
         }
 
@@ -810,7 +868,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
                 InModuleScope -ScriptBlock {
                     $mockResourceBaseInstance.Normalize()
 
-                    $script:normalizePropertiesMethodCount | Should -Be 1
+                    $script:normalizePropertiesMethodCount | Should-Be -Expected 1
                 }
             }
         }
@@ -885,8 +943,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
             It 'Should have correctly instantiated the resource class' {
                 InModuleScope -ScriptBlock {
-                    $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                    $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                    Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                 }
             }
 
@@ -897,12 +954,12 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                     $getResult = $mockResourceBaseInstance.Get()
 
-                    $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                    $getResult.MyResourceProperty2 | Should -Be 'MyValue2'
-                    $getResult.Ensure | Should -Be ([Ensure]::Present)
+                    $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                    $getResult.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+                    $getResult.Ensure | Should-Be -Expected ([Ensure]::Present)
 
-                    Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
-                    $getResult.Reasons | Should -BeNullOrEmpty
+                    Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
+                    $getResult.Reasons | Should-BeCollection -Count 0
                 }
             }
         }
@@ -966,8 +1023,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
             It 'Should have correctly instantiated the resource class' {
                 InModuleScope -ScriptBlock {
-                    $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                    $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                    Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                 }
             }
 
@@ -978,12 +1034,12 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                     $getResult = $mockResourceBaseInstance.Get()
 
-                    $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                    $getResult.MyResourceProperty2 | Should -BeNullOrEmpty
-                    $getResult.Ensure | Should -Be ([Ensure]::Absent)
+                    $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                    $getResult.MyResourceProperty2 | Should-BeNull
+                    $getResult.Ensure | Should-Be -Expected ([Ensure]::Absent)
 
-                    Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
-                    $getResult.Reasons | Should -BeNullOrEmpty
+                    Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
+                    $getResult.Reasons | Should-BeCollection -Count 0
                 }
             }
         }
@@ -1040,8 +1096,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                 It 'Should have correctly instantiated the resource class' {
                     InModuleScope -ScriptBlock {
-                        $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                        $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                        Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                     }
                 }
 
@@ -1052,12 +1107,12 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                         $getResult = $mockResourceBaseInstance.Get()
 
-                        $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                        $getResult.MyResourceProperty2 | Should -Be 'MyValue2'
-                        $getResult.Ensure | Should -Be ([Ensure]::Present)
+                        $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                        $getResult.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+                        $getResult.Ensure | Should-Be -Expected ([Ensure]::Present)
 
-                        Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
-                        $getResult.Reasons | Should -BeNullOrEmpty
+                        Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
+                        $getResult.Reasons | Should-BeCollection -Count 0
                     }
                 }
             }
@@ -1113,8 +1168,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                 It 'Should have correctly instantiated the resource class' {
                     InModuleScope -ScriptBlock {
-                        $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                        $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                        Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                     }
                 }
 
@@ -1125,12 +1179,12 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                         $getResult = $mockResourceBaseInstance.Get()
 
-                        $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                        $getResult.MyResourceProperty2 | Should -BeNullOrEmpty
-                        $getResult.Ensure | Should -Be ([Ensure]::Absent)
+                        $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                        $getResult.MyResourceProperty2 | Should-BeNull
+                        $getResult.Ensure | Should-Be -Expected ([Ensure]::Absent)
 
-                        Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
-                        $getResult.Reasons | Should -BeNullOrEmpty
+                        Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
+                        $getResult.Reasons | Should-BeCollection -Count 0
                     }
                 }
             }
@@ -1197,8 +1251,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                 It 'Should have correctly instantiated the resource class' {
                     InModuleScope -ScriptBlock {
-                        $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                        $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                        Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                     }
                 }
 
@@ -1209,15 +1262,15 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                         $getResult = $mockResourceBaseInstance.Get()
 
-                        $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                        $getResult.MyResourceProperty2 | Should -Be 'MyValue2'
-                        $getResult.Ensure | Should -Be ([Ensure]::Present)
+                        $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                        $getResult.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+                        $getResult.Ensure | Should-Be -Expected ([Ensure]::Present)
 
-                        Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
+                        Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
 
-                        $getResult.Reasons | Should -HaveCount 1
-                        $getResult.Reasons[0].Code | Should -Be 'MyMockResource:MyMockResource:MyResourceProperty2'
-                        $getResult.Reasons[0].Phrase | Should -Be 'The property MyResourceProperty2 should be "NewValue2", but was "MyValue2"'
+                        $getResult.Reasons | Should-BeCollection -Count 1
+                        $getResult.Reasons[0].Code | Should-Be -Expected 'MyMockResource:MyMockResource:MyResourceProperty2'
+                        $getResult.Reasons[0].Phrase | Should-Be -Expected 'The property MyResourceProperty2 should be "NewValue2", but was "MyValue2"'
                     }
                 }
             }
@@ -1271,8 +1324,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                 It 'Should have correctly instantiated the resource class' {
                     InModuleScope -ScriptBlock {
-                        $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                        $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                        Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                     }
                 }
 
@@ -1282,14 +1334,14 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                         $getResult = $mockResourceBaseInstance.Get()
 
-                        $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                        $getResult.Ensure | Should -Be ([Ensure]::Absent)
+                        $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                        $getResult.Ensure | Should-Be -Expected ([Ensure]::Absent)
 
-                        Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
+                        Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
 
-                        $getResult.Reasons | Should -HaveCount 1
-                        $getResult.Reasons[0].Code | Should -Be 'MyMockResource:MyMockResource:Ensure'
-                        $getResult.Reasons[0].Phrase | Should -Be 'The property Ensure should be "Present", but was "Absent"'
+                        $getResult.Reasons | Should-BeCollection -Count 1
+                        $getResult.Reasons[0].Code | Should-Be -Expected 'MyMockResource:MyMockResource:Ensure'
+                        $getResult.Reasons[0].Phrase | Should-Be -Expected 'The property Ensure should be "Present", but was "Absent"'
                     }
                 }
             }
@@ -1351,8 +1403,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
             It 'Should have correctly instantiated the resource class' {
                 InModuleScope -ScriptBlock {
-                    $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                    $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                    Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                 }
             }
 
@@ -1363,15 +1414,15 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                     $getResult = $mockResourceBaseInstance.Get()
 
-                    $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                    $getResult.MyResourceProperty2 | Should -Be 'MyValue2'
-                    $getResult.Ensure | Should -Be ([Ensure]::Present)
+                    $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                    $getResult.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+                    $getResult.Ensure | Should-Be -Expected ([Ensure]::Present)
 
-                    Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
+                    Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
 
-                    $getResult.Reasons | Should -HaveCount 1
-                    $getResult.Reasons[0].Code | Should -Be 'MyMockResource:MyMockResource:Ensure'
-                    $getResult.Reasons[0].Phrase | Should -Be 'The property Ensure should be "Absent", but was "Present"'
+                    $getResult.Reasons | Should-BeCollection -Count 1
+                    $getResult.Reasons[0].Code | Should-Be -Expected 'MyMockResource:MyMockResource:Ensure'
+                    $getResult.Reasons[0].Phrase | Should-Be -Expected 'The property Ensure should be "Absent", but was "Present"'
                 }
             }
         }
@@ -1423,8 +1474,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                 It 'Should have correctly instantiated the resource class' {
                     InModuleScope -ScriptBlock {
-                        $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                        $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                        Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                     }
                 }
 
@@ -1435,19 +1485,19 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                         $getResult = $mockResourceBaseInstance.Get()
 
-                        $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                        $getResult.MyResourceProperty2 | Should -Be 'MyValue2'
-                        $getResult.Ensure | Should -Be ([Ensure]::Absent)
+                        $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                        $getResult.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+                        $getResult.Ensure | Should-Be -Expected ([Ensure]::Absent)
 
-                        Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
+                        Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
 
-                        $getResult.Reasons | Should -HaveCount 2
+                        $getResult.Reasons | Should-BeCollection -Count 2
 
                         # The order in the array was sometimes different so could not use array index ($getResult.Reasons[0]).
-                        $getResult.Reasons.Code | Should -Contain 'MyMockResource:MyMockResource:MyResourceProperty2'
-                        $getResult.Reasons.Code | Should -Contain 'MyMockResource:MyMockResource:Ensure'
-                        $getResult.Reasons.Phrase | Should -Contain 'The property MyResourceProperty2 should be "NewValue2", but was "MyValue2"'
-                        $getResult.Reasons.Phrase | Should -Contain 'The property Ensure should be "Present", but was "Absent"'
+                        $getResult.Reasons.Code | Should-ContainCollection -Expected 'MyMockResource:MyMockResource:MyResourceProperty2'
+                        $getResult.Reasons.Code | Should-ContainCollection -Expected 'MyMockResource:MyMockResource:Ensure'
+                        $getResult.Reasons.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty2 should be "NewValue2", but was "MyValue2"'
+                        $getResult.Reasons.Phrase | Should-ContainCollection -Expected 'The property Ensure should be "Present", but was "Absent"'
                     }
                 }
             }
@@ -1503,8 +1553,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                 It 'Should have correctly instantiated the resource class' {
                     InModuleScope -ScriptBlock {
-                        $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                        $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                        Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
                     }
                 }
 
@@ -1515,16 +1564,16 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
                         $getResult = $mockResourceBaseInstance.Get()
 
-                        $getResult.MyResourceKeyProperty1 | Should -Be 'MyValue1'
-                        $getResult.MyResourceProperty2 | Should -Be 'MyValue2'
-                        $getResult.Ensure | Should -Be ([Ensure]::Present)
+                        $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                        $getResult.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+                        $getResult.Ensure | Should-Be -Expected ([Ensure]::Present)
 
-                        Should -ActualValue $getResult.Reasons -HaveType [System.Collections.Hashtable[]]
+                        Should-HaveType -Actual $getResult.Reasons -Expected ([System.Collections.Hashtable[]])
 
-                        $getResult.Reasons | Should -HaveCount 1
+                        $getResult.Reasons | Should-BeCollection -Count 1
 
-                        $getResult.Reasons[0].Code | Should -Be 'MyMockResource:MyMockResource:Ensure'
-                        $getResult.Reasons[0].Phrase | Should -Be 'The property Ensure should be "Absent", but was "Present"'
+                        $getResult.Reasons[0].Code | Should-Be -Expected 'MyMockResource:MyMockResource:Ensure'
+                        $getResult.Reasons[0].Phrase | Should-Be -Expected 'The property Ensure should be "Absent", but was "Present"'
                     }
                 }
             }
@@ -1573,15 +1622,14 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
         It 'Should have correctly instantiated the resource class' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
             }
         }
 
         It 'Should return $true' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance.Test() | Should -BeTrue
-                $script:getMethodCallCount | Should -Be 1
+                $mockResourceBaseInstance.Test() | Should-BeTrue
+                $script:getMethodCallCount | Should-Be -Expected 1
             }
         }
     }
@@ -1627,15 +1675,14 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
         It 'Should have correctly instantiated the resource class' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
             }
         }
 
         It 'Should return $false' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance.Test() | Should -BeFalse
-                $script:getMethodCallCount | Should -Be 1
+                $mockResourceBaseInstance.Test() | Should-BeFalse
+                $script:getMethodCallCount | Should-Be -Expected 1
             }
         }
     }
@@ -1692,8 +1739,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
         It 'Should have correctly instantiated the resource class' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
             }
         }
 
@@ -1701,8 +1747,8 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
             InModuleScope -ScriptBlock {
                 $mockResourceBaseInstance.Set()
 
-                $script:testMethodCallCount | Should -Be 1
-                $script:modifyMethodCallCount | Should -Be 0
+                $script:testMethodCallCount | Should-Be -Expected 1
+                $script:modifyMethodCallCount | Should-Be -Expected 0
             }
         }
     }
@@ -1764,8 +1810,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
         It 'Should have correctly instantiated the resource class' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
             }
         }
 
@@ -1773,8 +1818,8 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
             InModuleScope -ScriptBlock {
                 $mockResourceBaseInstance.Set()
 
-                $script:testMethodCallCount | Should -Be 1
-                $script:modifyMethodCallCount | Should -Be 1
+                $script:testMethodCallCount | Should-Be -Expected 1
+                $script:modifyMethodCallCount | Should-Be -Expected 1
             }
         }
     }
@@ -1838,8 +1883,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
         It 'Should have correctly instantiated the resource class' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
             }
         }
 
@@ -1848,10 +1892,10 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
                 $null = $mockResourceBaseInstance.GetDesiredState()
             }
 
-            Should -Invoke -CommandName Get-DscProperty -ParameterFilter {
+            Should-Invoke -CommandName Get-DscProperty -Exactly -ParameterFilter {
                 $IgnoreZeroEnumValue -eq $true -and
                 $HasValue -eq $true
-            } -Exactly -Times 1 -Scope It
+            } -Scope It -Times 1
         }
     }
 }
@@ -1918,8 +1962,7 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
 
         It 'Should have correctly instantiated the resource class' {
             InModuleScope -ScriptBlock {
-                $mockResourceBaseInstance | Should -Not -BeNullOrEmpty
-                $mockResourceBaseInstance.GetType().BaseType.Name | Should -Be 'ResourceBase'
+                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
             }
         }
 
@@ -1927,12 +1970,12 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
             InModuleScope -ScriptBlock {
                 $mockResourceBaseInstance.SetCachedKeyProperties()
 
-                $mockResourceBaseInstance.CachedKeyProperties.Keys | Should -Contain 'MyResourceKeyProperty1'
+                $mockResourceBaseInstance.CachedKeyProperties.Keys | Should-ContainCollection -Expected 'MyResourceKeyProperty1'
             }
 
-            Should -Invoke -CommandName Get-DscProperty -ParameterFilter {
+            Should-Invoke -CommandName Get-DscProperty -Exactly -ParameterFilter {
                 $Attribute -eq 'Key'
-            } -Exactly -Times 1 -Scope It
+            } -Scope It -Times 1
         }
     }
 }

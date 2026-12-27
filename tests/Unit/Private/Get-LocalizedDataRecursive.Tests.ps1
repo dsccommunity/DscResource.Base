@@ -30,13 +30,15 @@ BeforeAll {
 
     $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
     $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
 }
 
 AfterAll {
     $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
     $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
 
     # Unload the module being tested so that it doesn't impact any other tests.
     Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
@@ -71,11 +73,11 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
                 InModuleScope -ScriptBlock {
                     $result = Get-LocalizedDataRecursive -ClassName 'MyClassResource'
 
-                    $result.Keys | Should -HaveCount 1
-                    $result.Keys | Should -Contain 'ClassStringKey'
+                    $result.Keys | Should-BeCollection -Count 1
+                    $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
                 }
 
-                Should -Invoke -CommandName Get-LocalizedData -ParameterFilter $getLocalizedData_ParameterFilter_Class -Exactly -Times 1 -Scope It
+                Should-Invoke -CommandName Get-LocalizedData -Exactly -ParameterFilter $getLocalizedData_ParameterFilter_Class -Scope It -Times 1
             }
         }
 
@@ -84,11 +86,11 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
                 InModuleScope -ScriptBlock {
                     $result = 'MyClassResource' | Get-LocalizedDataRecursive
 
-                    $result.Keys | Should -HaveCount 1
-                    $result.Keys | Should -Contain 'ClassStringKey'
+                    $result.Keys | Should-BeCollection -Count 1
+                    $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
                 }
 
-                Should -Invoke -CommandName Get-LocalizedData -ParameterFilter $getLocalizedData_ParameterFilter_Class -Exactly -Times 1 -Scope It
+                Should-Invoke -CommandName Get-LocalizedData -Exactly -ParameterFilter $getLocalizedData_ParameterFilter_Class -Scope It -Times 1
             }
         }
     }
@@ -99,12 +101,12 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
                 InModuleScope -ScriptBlock {
                     $result = Get-LocalizedDataRecursive -ClassName @('MyClassResource', 'MyBaseClass')
 
-                    $result.Keys | Should -HaveCount 2
-                    $result.Keys | Should -Contain 'ClassStringKey'
-                    $result.Keys | Should -Contain 'BaseStringKey'
+                    $result.Keys | Should-BeCollection -Count 2
+                    $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
+                    $result.Keys | Should-ContainCollection -Expected 'BaseStringKey'
                 }
 
-                Should -Invoke -CommandName Get-LocalizedData -ParameterFilter $getLocalizedData_ParameterFilter_Class -Exactly -Times 1 -Scope It
+                Should-Invoke -CommandName Get-LocalizedData -Exactly -ParameterFilter $getLocalizedData_ParameterFilter_Class -Scope It -Times 1
             }
         }
 
@@ -113,12 +115,12 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
                 InModuleScope -ScriptBlock {
                     $result = @('MyClassResource', 'MyBaseClass') | Get-LocalizedDataRecursive
 
-                    $result.Keys | Should -HaveCount 2
-                    $result.Keys | Should -Contain 'ClassStringKey'
-                    $result.Keys | Should -Contain 'BaseStringKey'
+                    $result.Keys | Should-BeCollection -Count 2
+                    $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
+                    $result.Keys | Should-ContainCollection -Expected 'BaseStringKey'
                 }
 
-                Should -Invoke -CommandName Get-LocalizedData -ParameterFilter $getLocalizedData_ParameterFilter_Class -Exactly -Times 1 -Scope It
+                Should-Invoke -CommandName Get-LocalizedData -Exactly -ParameterFilter $getLocalizedData_ParameterFilter_Class -Scope It -Times 1
             }
         }
     }
@@ -132,12 +134,12 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
                         'MyBaseClass.strings.psd1'
                     )
 
-                    $result.Keys | Should -HaveCount 2
-                    $result.Keys | Should -Contain 'ClassStringKey'
-                    $result.Keys | Should -Contain 'BaseStringKey'
+                    $result.Keys | Should-BeCollection -Count 2
+                    $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
+                    $result.Keys | Should-ContainCollection -Expected 'BaseStringKey'
                 }
 
-                Should -Invoke -CommandName Get-LocalizedData -ParameterFilter $getLocalizedData_ParameterFilter_Class -Exactly -Times 1 -Scope It
+                Should-Invoke -CommandName Get-LocalizedData -Exactly -ParameterFilter $getLocalizedData_ParameterFilter_Class -Scope It -Times 1
             }
         }
 
@@ -149,12 +151,12 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
                         'MyBaseClass.strings.psd1'
                     ) | Get-LocalizedDataRecursive
 
-                    $result.Keys | Should -HaveCount 2
-                    $result.Keys | Should -Contain 'ClassStringKey'
-                    $result.Keys | Should -Contain 'BaseStringKey'
+                    $result.Keys | Should-BeCollection -Count 2
+                    $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
+                    $result.Keys | Should-ContainCollection -Expected 'BaseStringKey'
                 }
 
-                Should -Invoke -CommandName Get-LocalizedData -ParameterFilter $getLocalizedData_ParameterFilter_Class -Exactly -Times 1 -Scope It
+                Should-Invoke -CommandName Get-LocalizedData -Exactly -ParameterFilter $getLocalizedData_ParameterFilter_Class -Scope It -Times 1
             }
         }
     }
