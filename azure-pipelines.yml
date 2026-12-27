@@ -162,6 +162,39 @@ stages:
               buildType: 'current'
               artifactName: $(buildArtifactName)
               targetPath: '$(Build.SourcesDirectory)/$(buildFolderName)'
+          - pwsh: |
+              $releases = Invoke-RestMethod -Uri 'https://api.github.com/repos/PowerShell/DSC/releases' -ErrorAction Stop
+              $preview = $releases |
+                  Where-Object -FilterScript { $_.prerelease -and $_.tag_name -match '^v3\.\d+\.\d+-preview\.\d+$' } |
+                  Sort-Object -Property published_at -Descending |
+                  Select-Object -First 1
+
+              $archiveName = "DSC-$($preview.tag_name -replace '^v')-x86_64-pc-windows-msvc.zip"
+              $asset = $preview.assets | Where-Object -Property name -EQ $archiveName
+              if (-not $asset)
+              {
+                  throw 'Cannot find the latest Microsoft DSC v3 preview for Windows x64.'
+              }
+
+              $archive = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath $archiveName
+              Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive -ErrorAction Stop
+              $hash = Get-FileHash -Path $archive -Algorithm SHA256 -ErrorAction Stop
+              if ("sha256:$($hash.Hash)" -ne $asset.digest)
+              {
+                  throw 'The downloaded DSC archive does not match the release digest.'
+              }
+
+              $directory = Join-Path -Path $env:AGENT_TEMPDIRECTORY -ChildPath 'dsc-preview'
+              Expand-Archive -Path $archive -DestinationPath $directory -Force -ErrorAction Stop
+              & "$directory/dsc.exe" --version
+              if ($LASTEXITCODE -ne 0)
+              {
+                  throw 'Cannot run the Microsoft DSC preview.'
+              }
+
+              Write-Output "##vso[task.prependpath]$directory"
+            displayName: 'Install latest Microsoft DSC v3 preview'
+            condition: and(succeeded(), eq(variables['JOB_PWSH'], 'true'))
           - task: PowerShell@2
             name: test
             displayName: 'Run Integration Test'

@@ -75,6 +75,8 @@ class ResourceBase
     <#
         Build a fresh instance from explicitly selected DSC properties.
         Supply the keys and mandatory settings of each existing object.
+        Omit credentials and secure strings. A mandatory sensitive property
+        can be null only if it declares AllowNull and is not a key.
         Never copy the filter. The caller must also omit sensitive strings
         and check any embedded objects before passing them to this method.
     #>
@@ -100,7 +102,9 @@ class ResourceBase
 
             if ($types -contains [PSCredential] -or $types -contains [SecureString])
             {
-                if ($attribute.Key -or $attribute.Mandatory)
+                $allowsNull = $property.IsDefined([System.Management.Automation.AllowNullAttribute], $false)
+
+                if ($attribute.Key -or ($attribute.Mandatory -and -not $allowsNull))
                 {
                     # The export cannot supply a required secret.
                     $missingProperties.Add($property.Name)

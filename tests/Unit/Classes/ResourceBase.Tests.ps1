@@ -223,6 +223,153 @@ class MockRequiredCredential : ResourceBase
         }
     }
 
+    Context 'When mandatory sensitive properties allow null' {
+        BeforeDiscovery {
+            $mockInputs = @(
+                @{ MockProperty = 'Account' }
+                @{ MockProperty = 'Token' }
+                @{ MockProperty = 'Accounts' }
+                @{ MockProperty = 'Tokens' }
+                @{ MockProperty = 'CredentialList' }
+                @{ MockProperty = 'SecretMap' }
+                @{ MockProperty = 'EmptyAccount' }
+            )
+        }
+
+        BeforeAll {
+            $mockNullableClass = @'
+using module DscResource.Base
+
+class MockAccountBase : ResourceBase
+{
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [PSCredential] $Account = [PSCredential]::Empty
+}
+
+class MockNullableSecrets : MockAccountBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [SecureString] $Token = [SecureString]::new()
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [PSCredential[]] $Accounts = @([PSCredential]::Empty)
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [SecureString[]] $Tokens = @([SecureString]::new())
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [System.Collections.Generic.List[PSCredential]] $CredentialList = @([PSCredential]::Empty)
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [System.Collections.Generic.Dictionary[System.String, SecureString]] $SecretMap = @{}
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [PSCredential] $EmptyAccount
+
+    MockNullableSecrets()
+    {
+        $this.SecretMap.Add('Token', [SecureString]::new())
+    }
+}
+
+[MockNullableSecrets]::new()
+'@
+
+            $mockNullable = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockNullableClass))
+        }
+
+        It 'Should clear inherited, scalar and collection defaults and leave unset properties null' {
+            InModuleScope -Parameters @{
+                MockNullable = $mockNullable
+            } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockNullable.NewExportInstance(@{ Name = 'Nightly' })
+
+                $mockResult.Name | Should-Be 'Nightly'
+                Should-BeNull -Actual $mockResult.Account
+                Should-BeNull -Actual $mockResult.Token
+                Should-BeNull -Actual $mockResult.Accounts
+                Should-BeNull -Actual $mockResult.Tokens
+                Should-BeNull -Actual $mockResult.CredentialList
+                Should-BeNull -Actual $mockResult.SecretMap
+                Should-BeNull -Actual $mockResult.EmptyAccount
+            }
+        }
+
+        It 'Should reject an entry for <MockProperty> even if the property allows null' -ForEach $mockInputs {
+            InModuleScope -Parameters @{
+                MockNullable = $mockNullable
+                MockProperty = $mockProperty
+            } -ScriptBlock {
+                $mockProperties = @{
+                    Name          = 'Nightly'
+                    $mockProperty = $mockNullable.$mockProperty
+                }
+                $mockMessage = $mockNullable.localizedData.InvalidExportProperty -f $mockProperty, 'MockNullableSecrets'
+
+                Set-StrictMode -Version 1.0
+                $null = { $mockNullable.NewExportInstance($mockProperties) } |
+                    Should-Throw -AllowNonTerminatingError -ExceptionMessage $mockMessage
+            }
+        }
+    }
+
+    Context 'When only some mandatory properties can be empty in an export' {
+        BeforeAll {
+            $mockMixedClass = @'
+using module DscResource.Base
+
+class MockMixedRequirements : ResourceBase
+{
+    [DscProperty(Key)]
+    [AllowNull()]
+    [PSCredential] $Identity
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [System.String] $Destination
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [PSCredential] $Account
+
+    [DscProperty(Mandatory)]
+    [SecureString] $Token
+
+    [DscProperty(Mandatory)]
+    [PSCredential[]] $Accounts
+}
+
+[MockMixedRequirements]::new()
+'@
+
+            $mockMixed = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockMixedClass))
+        }
+
+        It 'Should still report the sensitive key, missing setting and secrets without AllowNull' {
+            InModuleScope -Parameters @{
+                MockMixed = $mockMixed
+            } -ScriptBlock {
+                $mockMessage = $mockMixed.localizedData.New_ExportInstance_MissingProperty -f
+                    'Accounts, Destination, Identity, Token', 'MockMixedRequirements'
+
+                Set-StrictMode -Version 1.0
+                $null = { $mockMixed.NewExportInstance(@{ Destination = $null }) } |
+                    Should-Throw -AllowNonTerminatingError -ExceptionMessage $mockMessage
+            }
+        }
+    }
+
     Context 'When the resource has optional credential collections' {
         BeforeDiscovery {
             $mockPopulatedLists = @(

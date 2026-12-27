@@ -14,12 +14,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and reject credentials and secure strings in lists and dictionaries.
     If omitted, `Ensure` defaults to `Present` even with a different enum.
 - Wiki
-  - Explain how to choose properties for a usable export, keep secrets out
-    of results and reject unsupported filters. Show how to register a
-    resource and export it with PowerShell or `dsc`.
+  - Show how to register a resource and export it with PowerShell or
+    `dsc`. Explain how the PowerShell adapter calls the static `Export()`
+    methods, which properties to pass to `NewExportInstance()` and how to
+    reject unsupported filters. Show how to list backup jobs with a
+    service login and export both mandatory credentials as `null`.
 
 ### Changed
 
+- `ResourceBase.NewExportInstance()` now exports mandatory credentials,
+  secure strings and their collections as `null` if the property declares
+  `[AllowNull()]` and is not a key. Supply credentials before use
+  ([issue #57](https://github.com/dsccommunity/DscResource.Base/issues/57)).
 - Update tests to use _Pester_ 6 syntax.
 
 ## [2.0.0] - 2025-12-28

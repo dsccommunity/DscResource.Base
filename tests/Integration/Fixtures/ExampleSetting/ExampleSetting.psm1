@@ -15,6 +15,18 @@ class ExampleSetting : ResourceBase
     [DscProperty()]
     [PSCredential] $Credential
 
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [PSCredential] $RunAsCredential = [PSCredential]::Empty
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [SecureString] $Token = [SecureString]::new()
+
+    [DscProperty(Mandatory)]
+    [AllowNull()]
+    [PSCredential[]] $Accounts = @([PSCredential]::Empty)
+
     hidden static [System.Collections.Hashtable] $settings = @{
         Web  = @{ Retries = 0; Timeout = 30 }
         Mail = @{ Retries = 3 }
@@ -81,6 +93,19 @@ class ExampleSetting : ResourceBase
                 if ($null -ne $keyValue -and [System.String]::IsNullOrWhiteSpace($keyValue))
                 {
                     throw "Supply a nonblank $key or omit it."
+                }
+            }
+
+            # Simulate a service that requires a login to look up a name across groups.
+            if ($null -ne $filteringInstance.Name -and $null -eq $filteringInstance.Group)
+            {
+                $connectionCredential = $filteringInstance.Credential
+
+                if ($null -eq $connectionCredential -or
+                    [System.String]::IsNullOrWhiteSpace($connectionCredential.UserName) -or
+                    $null -eq $connectionCredential.Password -or $connectionCredential.Password.Length -eq 0)
+                {
+                    throw 'Supply a connection credential to search across groups by name.'
                 }
             }
         }

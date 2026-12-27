@@ -47,20 +47,34 @@ Describe 'ResourceBase' {
         It 'Should match one key across groups and read the actual value' {
             $filter = $resourceType::new()
             $filter.Name = 'Retries'
-            $filter.Credential = [PSCredential]::new('ExampleLogin', [SecureString]::new())
+            $mockUserName = [System.Guid]::NewGuid().ToString()
+            $mockPassword = [System.Guid]::NewGuid().ToString()
+            $mockSecureString = ConvertTo-SecureString -String $mockPassword -AsPlainText -Force -ErrorAction 'Stop'
+            $filter.Credential = [PSCredential]::new($mockUserName, $mockSecureString)
+            $filter.RunAsCredential = $filter.Credential
 
             $settings = $resourceType::Export($filter)
 
             $settings | Should-BeCollection -Count 2
-            ($settings | Where-Object -Property Group -EQ 'Mail').Value | Should-Be -Expected 3
-            ($settings | Where-Object -Property Group -EQ 'Web').Value | Should-Be -Expected 0
+            $settings | Should-Any { $_.Group -eq 'Mail' -and $_.Name -eq 'Retries' -and $_.Value -eq 3 }
+            $settings | Should-Any { $_.Group -eq 'Web' -and $_.Name -eq 'Retries' -and $_.Value -eq 0 }
 
-            foreach ($setting in $settings)
-            {
-                $setting.Credential | Should-BeNull
+            $settings | Should-All {
+                Should-BeNull -Actual $_.Credential
+                Should-BeNull -Actual $_.RunAsCredential
+                Should-BeNull -Actual $_.Token
+                Should-BeNull -Actual $_.Accounts
             }
 
-            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should-BeTrue
+            $filter.Credential.UserName | Should-BeString -CaseSensitive -Expected $mockUserName
+            $filter.RunAsCredential.UserName | Should-BeString -CaseSensitive -Expected $mockUserName
+        }
+
+        It 'Should reject a name lookup across groups without a connection credential' {
+            $filter = $resourceType::new()
+            $filter.Name = 'Retries'
+
+            $null = { $resourceType::Export($filter) } | Should-Throw
         }
 
         It 'Should reject a Value filter even if the group matches' {
