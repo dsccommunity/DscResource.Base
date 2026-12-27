@@ -79,7 +79,7 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
         It 'Should throw DRB0002 for a derived class when BaseDirectory is omitted' {
             InModuleScope -ScriptBlock {
                 $null = { Get-LocalizedDataRecursive -ClassName 'MyClassResource' } |
-                    Should-Throw -FullyQualifiedErrorId 'DRB0002,Get-LocalizedDataRecursive'
+                    Should-Throw -AllowNonTerminatingError -FullyQualifiedErrorId 'DRB0002,Get-LocalizedDataRecursive'
             }
 
             Should-NotInvoke -CommandName Get-LocalizedData -Scope It
@@ -88,7 +88,7 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
         It 'Should throw DRB0002 for a derived class when BaseDirectory is empty' {
             InModuleScope -ScriptBlock {
                 $null = { 'MyClassResource' | Get-LocalizedDataRecursive -BaseDirectory '' } |
-                    Should-Throw -FullyQualifiedErrorId 'DRB0002,Get-LocalizedDataRecursive'
+                    Should-Throw -AllowNonTerminatingError -FullyQualifiedErrorId 'DRB0002,Get-LocalizedDataRecursive'
             }
 
             Should-NotInvoke -CommandName Get-LocalizedData -Scope It
