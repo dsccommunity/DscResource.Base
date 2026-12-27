@@ -1,0 +1,76 @@
+name: Bug report
+description: Report unexpected ResourceBase behavior in DscResource.Base.
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Problem description
+      description: Which part of ResourceBase is causing trouble for your resource?
+    validations:
+      required: true
+  - type: textarea
+    id: reproducible
+    attributes:
+      label: How to reproduce
+      description: |
+        Share a minimal example of a class that inherits from `ResourceBase`
+        and the steps or commands that trigger the problem. Remove sensitive
+        data from the example.
+    validations:
+      required: true
+  - type: textarea
+    id: expectedBehavior
+    attributes:
+      label: Expected behavior
+      description: Describe what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: currentBehavior
+    attributes:
+      label: Current behavior
+      description: Describe what actually happens.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Verbose logs
+      description: |
+        Paste relevant log entries. **Redact credentials and other sensitive
+        data before posting.**
+      render: text
+  - type: textarea
+    id: suggestedSolution
+    attributes:
+      label: Suggested solution
+      description: If you have a fix or workaround, describe it here.
+  - type: textarea
+    id: targetNodeOS
+    attributes:
+      label: Operating system
+      description: |
+        Include the operating system name and version on the machine
+        running _DscResource.Base_.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: targetNodePS
+    attributes:
+      label: PowerShell version and build
+      description: |
+        Paste the output of `$PSVersionTable` from the affected session.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: moduleVersion
+    attributes:
+      label: DscResource.Base version
+      description: |
+        Which version did you use to reproduce the problem? To list installed
+        versions, run `Get-Module -Name 'DscResource.Base' -ListAvailable`.
+      render: text
+    validations:
+      required: true
