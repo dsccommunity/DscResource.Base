@@ -847,176 +847,72 @@ Describe 'ResourceBase\NormalizeProperties()' -Tag 'NormalizeProperties' {
 }
 
 Describe 'ResourceBase\Assert()' -Tag 'Assert' {
-    Context 'When the system is in the desired state' {
+    Context 'When the resource has cached desired properties' {
         BeforeAll {
-            Mock -CommandName Get-ClassName -MockWith {
-                # Only return localized strings for this class name.
-                @('ResourceBase')
+            $mockInstance = InModuleScope -ScriptBlock {
+                [ResourceBase]::new()
             }
 
-            $inModuleScopeScriptBlock = @'
-using module DscResource.Base
+            $mockInstance | Add-Member -NotePropertyMembers @{
+                MockCalls = [System.Collections.Generic.List[System.Object]]::new()
+            }
 
-enum MyMockEnum {
-Value1 = 1
-Value2
-Value3
-Value4
-}
-
-class MyMockResource : ResourceBase
-{
-[DscProperty(Key)]
-[System.String]
-$MyResourceKeyProperty1
-
-[DscProperty()]
-[System.String]
-$MyResourceProperty2
-
-[DscProperty()]
-[MyMockEnum]
-$MyResourceProperty3
-
-[DscProperty()]
-[MyMockEnum]
-$MyResourceProperty4 = [MyMockEnum]::Value4
-
-[DscProperty(NotConfigurable)]
-[System.String]
-$MyResourceReadProperty
-
-MyMockResource () {}
-
-[ResourceBase] Get()
-{
-    # Creates a new instance of the mock instance MyMockResource.
-    $currentStateInstance = [System.Activator]::CreateInstance($this.GetType())
-
-    $currentStateInstance.MyResourceProperty2 = 'MyValue1'
-    $currentStateInstance.MyResourceProperty4 = [MyMockEnum]::Value4
-    $currentStateInstance.MyResourceReadProperty = 'MyReadValue1'
-
-    return $currentStateInstance
-}
-}
-
-$script:mockResourceBaseInstance = [MyMockResource]::new()
-'@
-
-            InModuleScope -ScriptBlock ([Scriptblock]::Create($inModuleScopeScriptBlock))
-        }
-
-        It 'Should have correctly instantiated the resource class' {
-            InModuleScope -ScriptBlock {
-                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
+            $mockInstance | Add-Member -Force -MemberType ScriptMethod -Name 'AssertProperties' -Value {
+                $this.MockCalls.Add($args[0])
             }
         }
 
-        Context 'When the method is called' {
-            BeforeAll {
-                InModuleScope -ScriptBlock {
-                    $script:assertPropertiesMethodCount = 0
-
-                    $mockResourceBaseInstance | Add-Member -MemberType ScriptMethod -Name 'AssertProperties' -Value {
-                        return $script:assertPropertiesMethodCount++
-                    } -Force
+        It 'Should call AssertProperties() once with the cached desired state' {
+            InModuleScope -Parameters @{
+                MockInstance = $mockInstance
+            } -ScriptBlock {
+                $mockDesiredState = @{
+                    Name = 'Sample'
                 }
-            }
-            It 'Should execute the correct method' {
-                InModuleScope -ScriptBlock {
-                    $mockResourceBaseInstance.Assert()
 
-                    $script:assertPropertiesMethodCount | Should-Be -Expected 1
-                }
+                $mockInstance.CachedDesiredState = $mockDesiredState
+
+                Set-StrictMode -Version 1.0
+                $mockInstance.Assert()
+
+                $mockInstance.MockCalls.Count | Should-Be -Expected 1
+                $mockInstance.MockCalls[0] | Should-BeSame -Expected $mockDesiredState
             }
         }
     }
 }
 
 Describe 'ResourceBase\Normalize()' -Tag 'Normalize' {
-    Context 'When the system is in the desired state' {
+    Context 'When the resource has cached desired properties' {
         BeforeAll {
-            Mock -CommandName Get-ClassName -MockWith {
-                # Only return localized strings for this class name.
-                @('ResourceBase')
+            $mockInstance = InModuleScope -ScriptBlock {
+                [ResourceBase]::new()
             }
 
-            $inModuleScopeScriptBlock = @'
-using module DscResource.Base
+            $mockInstance | Add-Member -NotePropertyMembers @{
+                MockCalls = [System.Collections.Generic.List[System.Object]]::new()
+            }
 
-enum MyMockEnum {
-Value1 = 1
-Value2
-Value3
-Value4
-}
-
-class MyMockResource : ResourceBase
-{
-[DscProperty(Key)]
-[System.String]
-$MyResourceKeyProperty1
-
-[DscProperty()]
-[System.String]
-$MyResourceProperty2
-
-[DscProperty()]
-[MyMockEnum]
-$MyResourceProperty3
-
-[DscProperty()]
-[MyMockEnum]
-$MyResourceProperty4 = [MyMockEnum]::Value4
-
-[DscProperty(NotConfigurable)]
-[System.String]
-$MyResourceReadProperty
-
-MyMockResource () {}
-
-[ResourceBase] Get()
-{
-    # Creates a new instance of the mock instance MyMockResource.
-    $currentStateInstance = [System.Activator]::CreateInstance($this.GetType())
-
-    $currentStateInstance.MyResourceProperty2 = 'MyValue1'
-    $currentStateInstance.MyResourceProperty4 = [MyMockEnum]::Value4
-    $currentStateInstance.MyResourceReadProperty = 'MyReadValue1'
-
-    return $currentStateInstance
-}
-}
-
-$script:mockResourceBaseInstance = [MyMockResource]::new()
-'@
-
-            InModuleScope -ScriptBlock ([Scriptblock]::Create($inModuleScopeScriptBlock))
-        }
-
-        It 'Should have correctly instantiated the resource class' {
-            InModuleScope -ScriptBlock {
-                Should-HaveType -Actual $mockResourceBaseInstance -Expected ([ResourceBase])
+            $mockInstance | Add-Member -Force -MemberType ScriptMethod -Name 'NormalizeProperties' -Value {
+                $this.MockCalls.Add($args[0])
             }
         }
 
-        Context 'When the method is called' {
-            BeforeAll {
-                InModuleScope -ScriptBlock {
-                    $script:normalizePropertiesMethodCount = 0
-
-                    $mockResourceBaseInstance | Add-Member -MemberType ScriptMethod -Name 'NormalizeProperties' -Value {
-                        return $script:normalizePropertiesMethodCount++
-                    } -Force
+        It 'Should call NormalizeProperties() once with the cached desired state' {
+            InModuleScope -Parameters @{
+                MockInstance = $mockInstance
+            } -ScriptBlock {
+                $mockDesiredState = @{
+                    Name = 'Sample'
                 }
-            }
-            It 'Should execute the correct method' {
-                InModuleScope -ScriptBlock {
-                    $mockResourceBaseInstance.Normalize()
 
-                    $script:normalizePropertiesMethodCount | Should-Be -Expected 1
-                }
+                $mockInstance.CachedDesiredState = $mockDesiredState
+
+                Set-StrictMode -Version 1.0
+                $mockInstance.Normalize()
+
+                $mockInstance.MockCalls.Count | Should-Be -Expected 1
+                $mockInstance.MockCalls[0] | Should-BeSame -Expected $mockDesiredState
             }
         }
     }
