@@ -40,8 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Link to the _DscResource.Common_ source in `CONTRIBUTING.md` so contributors
     can find shared commands on GitHub without building the module locally
     ([issue #46](https://github.com/dsccommunity/DscResource.Base/issues/46)).
-  - Use `pwsh` in _VS Code_ terminals and tasks. Build the module before
-    running unit tests, coverage or HQRM checks in a fresh process
+  - Use `pwsh` in _VS Code_ terminals and build before tests. Run unit
+    tests with or without coverage in isolated jobs using `Invoke-PesterJob`
+    from _Viscalyx.Common_ so class changes load on each run
     ([issue #52](https://github.com/dsccommunity/DscResource.Base/issues/52)).
 
 ### Fixed

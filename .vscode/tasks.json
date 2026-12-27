@@ -40,8 +40,8 @@
             "label": "test",
             "type": "shell",
             "dependsOn": "build",
-            "detail": "Build the module and run all unit tests in a fresh pwsh session.",
-            "command": "$ErrorActionPreference = 'Stop'; ./build.ps1 -Tasks noop; Invoke-Pester -Path './tests/Unit' -Output Detailed; exit $LASTEXITCODE",
+            "detail": "Build the module and run all unit tests in an isolated PowerShell job.",
+            "command": "./build.ps1 -Tasks noop; if ((Invoke-PesterJob -Path './tests/Unit' -SkipCodeCoverage -PassThru -ErrorAction Stop).Result -ne 'Passed') { throw 'Unit tests failed.' }",
             "group": {
                 "kind": "test",
                 "isDefault": true
@@ -51,8 +51,8 @@
             "label": "test-with-coverage",
             "type": "shell",
             "dependsOn": "build",
-            "detail": "Build the module, run all unit tests and write coverage to output/JaCoCo_coverage.xml.",
-            "command": "$ErrorActionPreference = 'Stop'; ./build.ps1 -Tasks noop; Invoke-Pester -Configuration @{ Run = @{ Path = './tests/Unit'; Exit = $true }; Output = @{ Verbosity = 'Detailed' }; CodeCoverage = @{ Enabled = $true; Path = './output/builtModule/DscResource.Base/*/DscResource.Base.psm1'; OutputPath = './output/JaCoCo_coverage.xml' } }",
+            "detail": "Build the module, run all unit tests in a job and write output/testResults/PesterJob_coverage.xml.",
+            "command": "./build.ps1 -Tasks noop; if ((Invoke-PesterJob -Path './tests/Unit' -PassThru -ErrorAction Stop).Result -ne 'Passed') { throw 'Unit tests failed.' }",
             "group": "test"
         },
         {
