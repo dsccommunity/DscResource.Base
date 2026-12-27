@@ -47,9 +47,10 @@ Describe 'ResourceBase' {
         It 'Should match one key across groups and read the actual value' {
             $filter = $resourceType::new()
             $filter.Name = 'Retries'
-            $marker = [System.Guid]::NewGuid().ToString()
-            $password = ConvertTo-SecureString -String $marker -AsPlainText -Force -ErrorAction 'Stop'
-            $filter.Credential = [PSCredential]::new('ExampleLogin', $password)
+            $mockUserName = [System.Guid]::NewGuid().ToString()
+            $mockPassword = [System.Guid]::NewGuid().ToString()
+            $mockSecureString = ConvertTo-SecureString -String $mockPassword -AsPlainText -Force -ErrorAction 'Stop'
+            $filter.Credential = [PSCredential]::new($mockUserName, $mockSecureString)
             $filter.RunAsCredential = $filter.Credential
 
             $settings = $resourceType::Export($filter)
@@ -60,14 +61,14 @@ Describe 'ResourceBase' {
 
             foreach ($setting in $settings)
             {
-                ($null -eq $setting.Credential) | Should-BeTrue
-                ($null -eq $setting.RunAsCredential) | Should-BeTrue
-                ($null -eq $setting.Token) | Should-BeTrue
-                ($null -eq $setting.Accounts) | Should-BeTrue
+                Should-BeNull -Actual $setting.Credential
+                Should-BeNull -Actual $setting.RunAsCredential
+                Should-BeNull -Actual $setting.Token
+                Should-BeNull -Actual $setting.Accounts
             }
 
-            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should-BeTrue
-            ($filter.RunAsCredential.UserName -ceq 'ExampleLogin') | Should-BeTrue
+            $filter.Credential.UserName | Should-BeString -CaseSensitive -Expected $mockUserName
+            $filter.RunAsCredential.UserName | Should-BeString -CaseSensitive -Expected $mockUserName
         }
 
         It 'Should reject a name lookup across groups without a connection credential' {

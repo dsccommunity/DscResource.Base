@@ -44,12 +44,12 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Export' -Skip:($
 
                 foreach ($name in @('RunAsCredential', 'Token', 'Accounts'))
                 {
-                    ($null -ne $properties.PSObject.Properties[$name]) | Should-BeTrue
-                    ($null -eq $properties.$name) | Should-BeTrue
+                    $properties.PSObject.Properties[$name] | Should-NotBeNull -Because "$name is mandatory"
+                    Should-BeNull -Actual $properties.$name -Because "$name must export as null"
                 }
 
                 # Some adapter versions omit optional properties with null values.
-                ($null -eq $properties.Credential) | Should-BeTrue
+                Should-BeNull -Actual $properties.Credential
             }
 
             $settings = $document.resources.properties
@@ -64,17 +64,17 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Export' -Skip:($
 
     Context 'When DSC exports retry settings with a connection credential' {
         It 'Should return only matching settings without disclosing any supplied secrets' {
-            $userName = [System.Guid]::NewGuid().ToString()
-            $password = [System.Guid]::NewGuid().ToString()
-            $credential = @{
-                username = $userName
-                password = $password
+            $mockUserName = [System.Guid]::NewGuid().ToString()
+            $mockPassword = [System.Guid]::NewGuid().ToString()
+            $mockCredential = @{
+                username = $mockUserName
+                password = $mockPassword
             }
             $filter = @{
                 name            = 'Retries'
-                credential      = $credential
-                runAsCredential = $credential
-                token           = $password
+                credential      = $mockCredential
+                runAsCredential = $mockCredential
+                token           = $mockPassword
             } | ConvertTo-Json -Compress -ErrorAction 'Stop'
 
             # Keep credentials out of command arguments and capture diagnostics for the disclosure checks.
@@ -83,8 +83,8 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Export' -Skip:($
             $exitCode = $LASTEXITCODE
 
             $messages = $output -join [System.Environment]::NewLine
-            $messages.Contains($userName) | Should-BeFalse
-            $messages.Contains($password) | Should-BeFalse
+            $messages.Contains($mockUserName) | Should-BeFalse
+            $messages.Contains($mockPassword) | Should-BeFalse
             $exitCode | Should-Be 0
             $json = $output | Where-Object -FilterScript { $_ -is [System.String] } -ErrorAction 'Stop'
             try
@@ -106,12 +106,12 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Export' -Skip:($
 
                 foreach ($name in @('RunAsCredential', 'Token', 'Accounts'))
                 {
-                    ($null -ne $properties.PSObject.Properties[$name]) | Should-BeTrue
-                    ($null -eq $properties.$name) | Should-BeTrue
+                    $properties.PSObject.Properties[$name] | Should-NotBeNull -Because "$name is mandatory"
+                    Should-BeNull -Actual $properties.$name -Because "$name must export as null"
                 }
 
                 # Some adapter versions omit optional properties with null values.
-                ($null -eq $properties.Credential) | Should-BeTrue
+                Should-BeNull -Actual $properties.Credential
             }
 
             $settings = $document.resources.properties
