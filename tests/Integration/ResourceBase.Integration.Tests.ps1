@@ -161,15 +161,22 @@ Describe 'ResourceBase' {
             }
         }
 
+        BeforeDiscovery {
+            $creationCases = @(
+                @{ TargetGroup = 'Web' }
+                @{ TargetGroup = 'Worker' }
+            )
+        }
+
         Context 'When the requested setting is missing' {
-            It 'Should restore the keys, report Absent and create the setting only once' {
+            It 'Should create <TargetGroup>/Delay only once with the default Ensure' -ForEach $creationCases {
+                $resource.Group = $TargetGroup
                 $resource.Name = 'Delay'
-                $resource.Ensure = 'Present'
                 $resource.Value = 10
 
                 $missing = $resource.Get()
 
-                $missing.Group | Should-Be -Expected 'Web'
+                $missing.Group | Should-Be -Expected $TargetGroup
                 $missing.Name | Should-Be -Expected 'Delay'
                 $missing.Ensure.ToString() | Should-Be -Expected 'Absent'
                 $missing.Reasons.Code | Should-ContainCollection -Expected 'ExampleSetting:ExampleSetting:Ensure'
@@ -177,6 +184,7 @@ Describe 'ResourceBase' {
 
                 $resource.Set()
 
+                $storedSettings[$TargetGroup].Delay.Value | Should-Be -Expected 10
                 $created = $resource.Get()
                 $created.Ensure.ToString() | Should-Be -Expected 'Present'
                 $created.Value | Should-Be -Expected 10
@@ -221,9 +229,14 @@ Describe 'ResourceBase' {
 
                 $resource.WriteCount | Should-Be -Expected 1
                 $storedSettings.Web.Retries.Value | Should-Be -Expected 5
+                $storedSettings.Web.Retries.Enabled | Should-BeTrue
                 $storedSettings.Web.Retries.Hidden | Should-BeTrue
                 $storedSettings.Mail.Retries.Value | Should-Be -Expected 3
+                $storedSettings.Mail.Retries.Enabled | Should-BeFalse
+                $storedSettings.Mail.Retries.Hidden | Should-BeFalse
                 $storedSettings.Web.Timeout.Value | Should-Be -Expected 30
+                $storedSettings.Web.Timeout.Enabled | Should-BeTrue
+                $storedSettings.Web.Timeout.Hidden | Should-BeFalse
                 $resource.Get().Value | Should-Be -Expected 5
                 $resource.Test() | Should-BeTrue
 
