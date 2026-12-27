@@ -47,7 +47,10 @@ Describe 'ResourceBase' {
         It 'Should match one key across groups and read the actual value' {
             $filter = $resourceType::new()
             $filter.Name = 'Retries'
-            $filter.Credential = [PSCredential]::new('ExampleLogin', [SecureString]::new())
+            $marker = [System.Guid]::NewGuid().ToString()
+            $password = ConvertTo-SecureString -String $marker -AsPlainText -Force -ErrorAction 'Stop'
+            $filter.Credential = [PSCredential]::new('ExampleLogin', $password)
+            $filter.RunAsCredential = $filter.Credential
 
             $settings = $resourceType::Export($filter)
 
@@ -57,10 +60,21 @@ Describe 'ResourceBase' {
 
             foreach ($setting in $settings)
             {
-                $setting.Credential | Should-BeNull
+                ($null -eq $setting.Credential) | Should-BeTrue
+                ($null -eq $setting.RunAsCredential) | Should-BeTrue
+                ($null -eq $setting.Token) | Should-BeTrue
+                ($null -eq $setting.Accounts) | Should-BeTrue
             }
 
             ($filter.Credential.UserName -ceq 'ExampleLogin') | Should-BeTrue
+            ($filter.RunAsCredential.UserName -ceq 'ExampleLogin') | Should-BeTrue
+        }
+
+        It 'Should reject a name lookup across groups without a connection credential' {
+            $filter = $resourceType::new()
+            $filter.Name = 'Retries'
+
+            $null = { $resourceType::Export($filter) } | Should-Throw
         }
 
         It 'Should reject a Value filter even if the group matches' {

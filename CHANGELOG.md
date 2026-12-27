@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `ResourceBase.NewExportInstance()` now exports mandatory credentials,
+  secure strings and their collections as `null` if the property declares
+  `[AllowNull()]` and is not a key. Supply credentials before use
+  ([issue #57](https://github.com/dsccommunity/DscResource.Base/issues/57)).
 - Update tests to use _Pester_ 6 syntax.
 
 ## [2.0.0] - 2025-12-28

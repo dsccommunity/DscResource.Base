@@ -12,11 +12,12 @@ and `Set()` behavior.
 
 ## Decide what to return
 
-_Microsoft DSC_ expects an exported configuration to be usable. Each
-exported result describes one existing object. Include the current values
-of all key and mandatory properties for that object. As the resource
-author, you decide which optional properties to include in the exported
-object to be usable. Keep values such as `$false` and `0`.
+Each exported result describes one existing object. Include its keys and
+the current values of its mandatory settings. For mandatory credentials
+and secure strings, see
+[Export a required property as null](#export-a-required-property-as-null).
+Choose the optional settings that users need to apply the configuration.
+Keep values such as `$false` and `0`.
 
 > [!IMPORTANT]
 > Never export credentials, passwords, authentication usernames, tokens or
@@ -243,20 +244,6 @@ Check the constructor defaults of all other properties before export.
 Use nullable value types such as `[Nullable[System.Int32]]` so you can
 distinguish an unread setting from an actual value of `0` or `$false`.
 
-> [!IMPORTANT]
-> `NewExportInstance()` cannot export a resource with a key or mandatory
-> property that requires a credential or secure string. _Microsoft DSC_
-> validates the export against the desired-state schema. Keep credentials
-> optional if the resource can work without them. Supply credentials
-> separately when you apply the configuration.
-
-The helper rejects properties declared as `PSCredential` or `SecureString`,
-including arrays and generic collections with these types as direct type
-arguments. It clears their optional defaults. It checks values before
-conversion and in the result, including array elements and the immediate
-keys and values of dictionaries. Check deeper objects and sensitive text
-yourself.
-
 ## Check the results
 
 Start a new PowerShell session with both modules on `$env:PSModulePath`.
@@ -298,3 +285,67 @@ When you adapt this example, replace the in-memory data with a read from
 your target. Test both calls, a partial filter, an empty result and a failed
 read. Supply test credentials in a filter and verify that the results leave
 the credential and login properties empty.
+
+## Export a required property as null
+
+A backup service can list jobs and their destinations without revealing
+the password for the account that runs each job. If users must specify
+the account when they configure the job, you can keep the property
+mandatory and explicitly permit null.
+
+```powershell
+[DscProperty(Mandatory)]
+[AllowNull()]
+[PSCredential] $RunAsCredential
+```
+
+You can use a credential from `Export($filter)` to connect to the service.
+Pass only safe settings to `NewExportInstance()`. Omit **RunAsCredential**
+from the hashtable, even if its value is `$null`. The helper rejects any
+entry for a sensitive property.
+
+```powershell
+$this.NewExportInstance(@{
+    Name        = $job.Name
+    Destination = $job.Destination
+})
+```
+
+The helper clears sensitive defaults on the new instance. The PowerShell
+adapter returns these properties for a job named `Nightly`.
+
+```json
+{
+  "name": "Nightly",
+  "destination": "Archive",
+  "runAsCredential": null
+}
+```
+
+The exported JSON **includes** the property. Omitting it would leave out
+a required member of the desired-state schema. `[AllowNull()]` permits
+the value `null` and keeps the property in the schema's required list.
+The _Microsoft DSC_ `3.4.0-preview.6` development build checked exports
+against this schema. Earlier versions did not enforce all these checks.
+
+The same rule applies to `SecureString`, arrays and generic collections
+with `PSCredential` or `SecureString` as a direct type argument. Declare
+`[AllowNull()]` on each mandatory sensitive property that can be empty.
+The helper reports `RB0016` for a sensitive key or a mandatory sensitive
+property without this attribute. Other keys and mandatory settings still
+require values. An optional credential can be absent or null in the JSON.
+
+> [!WARNING]
+> _Microsoft DSC_ can also pass an explicit null to the resource during
+> configuration. As the resource author, check for a usable credential
+> before each operation that needs it. Tell users which credentials to
+> supply before they apply an export.
+
+In _Windows PowerShell 5.1_, omitting a mandatory credential prevents
+compilation. An explicit null compiles, but the Local Configuration
+Manager rejects it during application before any resource method runs.
+This also happens with `[AllowNull()]`. Supply a valid credential.
+
+The helper checks values before conversion and in the result, including
+array elements and the immediate keys and values of dictionaries. Check
+deeper objects and sensitive text, including sign-in names, yourself.
