@@ -27,6 +27,8 @@ class ExampleSetting : ResourceBase
     [AllowNull()]
     [PSCredential[]] $Accounts = @([PSCredential]::Empty)
 
+    hidden [System.Int32] $WriteCount
+
     hidden static [System.Collections.Hashtable] $settings = @{
         Web  = @{ Retries = 0; Timeout = 30 }
         Mail = @{ Retries = 3 }
@@ -34,7 +36,8 @@ class ExampleSetting : ResourceBase
 
     ExampleSetting() : base($PSScriptRoot)
     {
-        $this.ExcludeDscProperties = @('Credential')
+        # Connection properties are not part of the stored setting.
+        $this.ExcludeDscProperties += @('Credential', 'RunAsCredential', 'Token', 'Accounts')
     }
 
     [ExampleSetting] Get()
@@ -64,6 +67,7 @@ class ExampleSetting : ResourceBase
 
     hidden [void] Modify([System.Collections.Hashtable] $properties)
     {
+        $this.WriteCount++
         [ExampleSetting]::settings[$this.Group][$this.Name] = $properties.Value
     }
 

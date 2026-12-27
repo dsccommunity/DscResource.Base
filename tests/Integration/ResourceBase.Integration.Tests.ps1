@@ -24,17 +24,96 @@ BeforeDiscovery {
 }
 
 Describe 'ResourceBase' {
+    BeforeAll {
+        $modulePath = "$PSScriptRoot/Fixtures/ExampleSetting/ExampleSetting.psm1"
+        $module = Import-Module -Name $modulePath -PassThru -ErrorAction 'Stop'
+        $resourceType = & $module { [ExampleSetting] }
+    }
+
+    AfterAll {
+        $module | Remove-Module -Force -ErrorAction 'Stop'
+    }
+
+    Context 'When managing the Web retry setting' {
+        BeforeEach {
+            $originalSettings = $resourceType::settings
+            $storedSettings = @{
+                Web  = @{
+                    Retries = 0
+                    Timeout = 30
+                }
+                Mail = @{
+                    Retries = 3
+                }
+            }
+
+            $resourceType::settings = $storedSettings
+            $resource = $resourceType::new()
+            $resource.Group = 'Web'
+            $resource.Name = 'Retries'
+        }
+
+        AfterEach {
+            $resourceType::settings = $originalSettings
+        }
+
+        Context 'When reading a setting with a different desired value' {
+            It 'Should return the current value and keys from Get() and preserve the desired value' {
+                $resource.Value = 5
+
+                $current = $resource.Get()
+
+                Should-HaveType -Actual $current -Expected $resourceType
+                $current.Group | Should-Be -Expected 'Web'
+                $current.Name | Should-Be -Expected 'Retries'
+                $current.Value | Should-Be -Expected 0
+                $resource.Value | Should-Be -Expected 5
+            }
+        }
+
+        Context 'When the current value differs from the desired value' {
+            It 'Should return false from Test() without writing the setting' {
+                $resource.Value = 5
+
+                $resource.Test() | Should-BeFalse
+
+                $resource.WriteCount | Should-Be -Expected 0
+                $storedSettings.Web.Retries | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When the current value matches the desired value' {
+            It 'Should return true from Test() without writing the setting' {
+                $resource.Value = 0
+
+                $resource.Test() | Should-BeTrue
+
+                $resource.WriteCount | Should-Be -Expected 0
+                $storedSettings.Web.Retries | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When applying the same desired value twice' {
+            It 'Should update only the targeted setting and skip the write on a second Set()' {
+                $resource.Value = 5
+
+                $resource.Set()
+
+                $resource.WriteCount | Should-Be -Expected 1
+                $storedSettings.Web.Retries | Should-Be -Expected 5
+                $storedSettings.Mail.Retries | Should-Be -Expected 3
+                $storedSettings.Web.Timeout | Should-Be -Expected 30
+                $resource.Get().Value | Should-Be -Expected 5
+                $resource.Test() | Should-BeTrue
+
+                $resource.Set()
+
+                $resource.WriteCount | Should-Be -Expected 1
+            }
+        }
+    }
+
     Context 'When a resource supports export' {
-        BeforeAll {
-            $modulePath = "$PSScriptRoot/Fixtures/ExampleSetting/ExampleSetting.psm1"
-            $module = Import-Module -Name $modulePath -PassThru -ErrorAction 'Stop'
-            $resourceType = & $module { [ExampleSetting] }
-        }
-
-        AfterAll {
-            $module | Remove-Module -Force -ErrorAction 'Stop'
-        }
-
         It 'Should return all settings as instances of the concrete resource' {
             $settings = $resourceType::Export()
 
