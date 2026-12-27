@@ -47,11 +47,11 @@ AfterAll {
 Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
     BeforeAll {
         $getLocalizedData_ParameterFilter_Class = {
-            $FileName -eq 'MyClassResource.strings'
+            $FileName -eq 'MyClassResource.strings' -and $BaseDirectory -eq 'TestDrive:\'
         }
 
         $getLocalizedData_ParameterFilter_Base = {
-            $FileName -eq 'MyBaseClass.strings'
+            $FileName -eq 'MyBaseClass.strings' -and $BaseDirectory -eq 'TestDrive:\'
         }
 
         Mock -CommandName Get-LocalizedData -MockWith {
@@ -67,11 +67,47 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
         } -ParameterFilter $getLocalizedData_ParameterFilter_Base
     }
 
+    Context 'When no base directory is available' {
+        BeforeEach {
+            Mock -CommandName Get-LocalizedData -MockWith {
+                return @{
+                    Directory = $BaseDirectory
+                }
+            }
+        }
+
+        It 'Should throw DRB0002 for a derived class when BaseDirectory is omitted' {
+            InModuleScope -ScriptBlock {
+                $null = { Get-LocalizedDataRecursive -ClassName 'MyClassResource' } |
+                    Should-Throw -FullyQualifiedErrorId 'DRB0002,Get-LocalizedDataRecursive'
+            }
+
+            Should-NotInvoke -CommandName Get-LocalizedData -Scope It
+        }
+
+        It 'Should throw DRB0002 for a derived class when BaseDirectory is empty' {
+            InModuleScope -ScriptBlock {
+                $null = { 'MyClassResource' | Get-LocalizedDataRecursive -BaseDirectory '' } |
+                    Should-Throw -FullyQualifiedErrorId 'DRB0002,Get-LocalizedDataRecursive'
+            }
+
+            Should-NotInvoke -CommandName Get-LocalizedData -Scope It
+        }
+
+        It 'Should load ResourceBase strings from the module directory' {
+            InModuleScope -ScriptBlock {
+                $result = Get-LocalizedDataRecursive -ClassName 'ResourceBase'
+
+                $result.Directory | Should-Be -Expected (Get-Module -Name 'DscResource.Base').ModuleBase
+            }
+        }
+    }
+
     Context 'When getting localization string for class name' {
         Context 'When passing value with named parameter' {
             It 'Should return the correct localization strings' {
                 InModuleScope -ScriptBlock {
-                    $result = Get-LocalizedDataRecursive -ClassName 'MyClassResource'
+                    $result = Get-LocalizedDataRecursive -ClassName 'MyClassResource' -BaseDirectory 'TestDrive:\'
 
                     $result.Keys | Should-BeCollection -Count 1
                     $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
@@ -84,7 +120,7 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
         Context 'When passing value in pipeline' {
             It 'Should return the correct localization strings' {
                 InModuleScope -ScriptBlock {
-                    $result = 'MyClassResource' | Get-LocalizedDataRecursive
+                    $result = 'MyClassResource' | Get-LocalizedDataRecursive -BaseDirectory 'TestDrive:\'
 
                     $result.Keys | Should-BeCollection -Count 1
                     $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
@@ -99,7 +135,7 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
         Context 'When passing value with named parameter' {
             It 'Should return the correct localization strings' {
                 InModuleScope -ScriptBlock {
-                    $result = Get-LocalizedDataRecursive -ClassName @('MyClassResource', 'MyBaseClass')
+                    $result = Get-LocalizedDataRecursive -ClassName @('MyClassResource', 'MyBaseClass') -BaseDirectory 'TestDrive:\'
 
                     $result.Keys | Should-BeCollection -Count 2
                     $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
@@ -113,7 +149,7 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
         Context 'When passing value in pipeline' {
             It 'Should return the correct localization strings' {
                 InModuleScope -ScriptBlock {
-                    $result = @('MyClassResource', 'MyBaseClass') | Get-LocalizedDataRecursive
+                    $result = @('MyClassResource', 'MyBaseClass') | Get-LocalizedDataRecursive -BaseDirectory 'TestDrive:\'
 
                     $result.Keys | Should-BeCollection -Count 2
                     $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
@@ -132,7 +168,7 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
                     $result = Get-LocalizedDataRecursive -ClassName @(
                         'MyClassResource.strings.psd1'
                         'MyBaseClass.strings.psd1'
-                    )
+                    ) -BaseDirectory 'TestDrive:\'
 
                     $result.Keys | Should-BeCollection -Count 2
                     $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
@@ -149,7 +185,7 @@ Describe 'Get-LocalizedDataRecursive' -Tag 'Private' {
                     $result = @(
                         'MyClassResource.strings.psd1'
                         'MyBaseClass.strings.psd1'
-                    ) | Get-LocalizedDataRecursive
+                    ) | Get-LocalizedDataRecursive -BaseDirectory 'TestDrive:\'
 
                     $result.Keys | Should-BeCollection -Count 2
                     $result.Keys | Should-ContainCollection -Expected 'ClassStringKey'
