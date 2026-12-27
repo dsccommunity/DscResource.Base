@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     keys and mandatory settings and reject credentials and secure strings
     in lists and dictionaries.
     If omitted, `Ensure` defaults to `Present` even with a different enum.
-  - Add integration tests for `Get()`, `Test()` and `Set()`, including a
-    check that a second `Set()` skips the write
+  - Add integration tests for `Get()`, `Test()` and `Set()`. Cover Boolean
+    settings, `Ensure`, read-only properties, `Reasons` and repeated writes
     ([issue #6](https://github.com/dsccommunity/DscResource.Base/issues/6)).
 - Wiki
   - Show how to register a resource and export it with PowerShell or

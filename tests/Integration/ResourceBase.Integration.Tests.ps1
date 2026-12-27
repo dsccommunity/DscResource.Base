@@ -39,11 +39,23 @@ Describe 'ResourceBase' {
             $originalSettings = $resourceType::settings
             $storedSettings = @{
                 Web  = @{
-                    Retries = 0
-                    Timeout = 30
+                    Retries = @{
+                        Value   = 0
+                        Enabled = $true
+                        Hidden  = $true
+                    }
+                    Timeout = @{
+                        Value   = 30
+                        Enabled = $true
+                        Hidden  = $false
+                    }
                 }
                 Mail = @{
-                    Retries = 3
+                    Retries = @{
+                        Value   = 3
+                        Enabled = $false
+                        Hidden  = $false
+                    }
                 }
             }
 
@@ -51,6 +63,7 @@ Describe 'ResourceBase' {
             $resource = $resourceType::new()
             $resource.Group = 'Web'
             $resource.Name = 'Retries'
+            $resource.Enabled = $true
         }
 
         AfterEach {
@@ -67,6 +80,12 @@ Describe 'ResourceBase' {
                 $current.Group | Should-Be -Expected 'Web'
                 $current.Name | Should-Be -Expected 'Retries'
                 $current.Value | Should-Be -Expected 0
+                $current.Enabled | Should-BeTrue
+                $current.Hidden | Should-BeTrue
+                $current.Ensure.ToString() | Should-Be -Expected 'Present'
+                $current.Reasons | Should-BeCollection -Count 1
+                $current.Reasons[0].Code | Should-Be -Expected 'ExampleSetting:ExampleSetting:Value'
+                $current.Reasons[0].Phrase | Should-Be -Expected 'The property Value should be 5, but was 0'
                 $resource.Value | Should-Be -Expected 5
             }
         }
@@ -78,7 +97,7 @@ Describe 'ResourceBase' {
                 $resource.Test() | Should-BeFalse
 
                 $resource.WriteCount | Should-Be -Expected 0
-                $storedSettings.Web.Retries | Should-Be -Expected 0
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
             }
         }
 
@@ -89,7 +108,108 @@ Describe 'ResourceBase' {
                 $resource.Test() | Should-BeTrue
 
                 $resource.WriteCount | Should-Be -Expected 0
-                $storedSettings.Web.Retries | Should-Be -Expected 0
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When the caller supplies stale read-only properties' {
+            It 'Should report the actual metadata and ignore read-only differences' {
+                $resource.Value = 0
+                $resource.IsDefault = $false
+                $resource.DisplayName = 'Old name'
+                $resource.Reasons = @(
+                    @{
+                        Code   = 'ExampleSetting:ExampleSetting:Value'
+                        Phrase = 'Previous mismatch'
+                    }
+                )
+
+                $current = $resource.Get()
+
+                $current.IsDefault | Should-BeTrue
+                $current.DisplayName | Should-Be -Expected 'Web/Retries'
+                $current.Reasons.GetType().Name | Should-Be -Expected 'ExampleSettingReason[]'
+                $current.Reasons.Length | Should-Be -Expected 0
+                $resource.Test() | Should-BeTrue
+                $resource.Set()
+                $resource.WriteCount | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When both Boolean properties are explicitly false' {
+            It 'Should report both differences and apply false to the mandatory and optional properties' {
+                $resource.Value = 0
+                $resource.Enabled = $false
+                $resource.Hidden = $false
+
+                $current = $resource.Get()
+
+                $current.Reasons | Should-BeCollection -Count 2
+                $current.Reasons.Code | Should-ContainCollection -IgnoreOrder -Expected @(
+                    'ExampleSetting:ExampleSetting:Enabled'
+                    'ExampleSetting:ExampleSetting:Hidden'
+                )
+                $resource.Test() | Should-BeFalse
+
+                $resource.Set()
+
+                $storedSettings.Web.Retries.Enabled | Should-BeFalse
+                $storedSettings.Web.Retries.Hidden | Should-BeFalse
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
+                $resource.Test() | Should-BeTrue
+                $resource.Get().Reasons.Length | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When the requested setting is missing' {
+            It 'Should restore the keys, report Absent and create the setting only once' {
+                $resource.Name = 'Delay'
+                $resource.Ensure = 'Present'
+                $resource.Value = 10
+
+                $missing = $resource.Get()
+
+                $missing.Group | Should-Be -Expected 'Web'
+                $missing.Name | Should-Be -Expected 'Delay'
+                $missing.Ensure.ToString() | Should-Be -Expected 'Absent'
+                $missing.Reasons.Code | Should-ContainCollection -Expected 'ExampleSetting:ExampleSetting:Ensure'
+                $resource.Test() | Should-BeFalse
+
+                $resource.Set()
+
+                $created = $resource.Get()
+                $created.Ensure.ToString() | Should-Be -Expected 'Present'
+                $created.Value | Should-Be -Expected 10
+                $created.Enabled | Should-BeTrue
+                $created.Hidden | Should-BeFalse
+                $created.Reasons.Length | Should-Be -Expected 0
+                $resource.Test() | Should-BeTrue
+
+                $resource.Set()
+                $resource.WriteCount | Should-Be -Expected 1
+            }
+        }
+
+        Context 'When an existing setting should be absent' {
+            It 'Should report only the Ensure difference and remove the setting only once' {
+                $resource.Ensure = 'Absent'
+                $resource.Value = 5
+
+                $current = $resource.Get()
+
+                $current.Ensure.ToString() | Should-Be -Expected 'Present'
+                $current.Reasons | Should-BeCollection -Count 1
+                $current.Reasons[0].Code | Should-Be -Expected 'ExampleSetting:ExampleSetting:Ensure'
+                $resource.Test() | Should-BeFalse
+
+                $resource.Set()
+
+                $storedSettings.Web.ContainsKey('Retries') | Should-BeFalse
+                $resource.Get().Ensure.ToString() | Should-Be -Expected 'Absent'
+                $resource.Test() | Should-BeTrue
+
+                $resource.Set()
+                $resource.WriteCount | Should-Be -Expected 1
             }
         }
 
@@ -100,9 +220,10 @@ Describe 'ResourceBase' {
                 $resource.Set()
 
                 $resource.WriteCount | Should-Be -Expected 1
-                $storedSettings.Web.Retries | Should-Be -Expected 5
-                $storedSettings.Mail.Retries | Should-Be -Expected 3
-                $storedSettings.Web.Timeout | Should-Be -Expected 30
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 5
+                $storedSettings.Web.Retries.Hidden | Should-BeTrue
+                $storedSettings.Mail.Retries.Value | Should-Be -Expected 3
+                $storedSettings.Web.Timeout.Value | Should-Be -Expected 30
                 $resource.Get().Value | Should-Be -Expected 5
                 $resource.Test() | Should-BeTrue
 

@@ -1,5 +1,14 @@
 using module DscResource.Base
 
+class ExampleSettingReason
+{
+    [DscProperty()]
+    [System.String] $Code
+
+    [DscProperty()]
+    [System.String] $Phrase
+}
+
 [DscResource()]
 class ExampleSetting : ResourceBase
 {
@@ -11,6 +20,24 @@ class ExampleSetting : ResourceBase
 
     [DscProperty(Mandatory)]
     [Nullable[System.Int32]] $Value
+
+    [DscProperty(Mandatory)]
+    [Nullable[System.Boolean]] $Enabled
+
+    [DscProperty()]
+    [Nullable[System.Boolean]] $Hidden
+
+    [DscProperty()]
+    [Ensure] $Ensure = [Ensure]::Present
+
+    [DscProperty(NotConfigurable)]
+    [Nullable[System.Boolean]] $IsDefault
+
+    [DscProperty(NotConfigurable)]
+    [System.String] $DisplayName
+
+    [DscProperty(NotConfigurable)]
+    [ExampleSettingReason[]] $Reasons
 
     [DscProperty()]
     [PSCredential] $Credential
@@ -30,8 +57,25 @@ class ExampleSetting : ResourceBase
     hidden [System.Int32] $WriteCount
 
     hidden static [System.Collections.Hashtable] $settings = @{
-        Web  = @{ Retries = 0; Timeout = 30 }
-        Mail = @{ Retries = 3 }
+        Web  = @{
+            Retries = @{
+                Value   = 0
+                Enabled = $true
+                Hidden  = $true
+            }
+            Timeout = @{
+                Value   = 30
+                Enabled = $true
+                Hidden  = $false
+            }
+        }
+        Mail = @{
+            Retries = @{
+                Value   = 3
+                Enabled = $false
+                Hidden  = $false
+            }
+        }
     }
 
     ExampleSetting() : base($PSScriptRoot)
@@ -55,12 +99,34 @@ class ExampleSetting : ResourceBase
         ([ResourceBase] $this).Set()
     }
 
+    hidden [void] NormalizeProperties([System.Collections.Hashtable] $properties)
+    {
+        # A removed setting has no configurable values to compare.
+        if ($properties.Ensure -eq [Ensure]::Absent)
+        {
+            $properties.Remove('Value')
+            $properties.Remove('Enabled')
+            $properties.Remove('Hidden')
+        }
+    }
+
     hidden [System.Collections.Hashtable] GetCurrentState(
         [System.Collections.Hashtable] $properties
     )
     {
-        $current = $properties.Clone()
-        $current.Value = [ExampleSetting]::settings[$properties.Group][$properties.Name]
+        $groupSettings = [ExampleSetting]::settings[$properties.Group]
+
+        if ($null -eq $groupSettings -or -not $groupSettings.ContainsKey($properties.Name))
+        {
+            # ResourceBase restores the keys and infers Absent for a missing setting.
+            return @{}
+        }
+
+        $current = $groupSettings[$properties.Name].Clone()
+        $current.Group = $properties.Group
+        $current.Name = $properties.Name
+        $current.IsDefault = $current.Value -eq 0
+        $current.DisplayName = '{0}/{1}' -f $properties.Group, $properties.Name
 
         return $current
     }
@@ -68,7 +134,35 @@ class ExampleSetting : ResourceBase
     hidden [void] Modify([System.Collections.Hashtable] $properties)
     {
         $this.WriteCount++
-        [ExampleSetting]::settings[$this.Group][$this.Name] = $properties.Value
+        $groupSettings = [ExampleSetting]::settings[$this.Group]
+
+        if ($properties.Ensure -eq [Ensure]::Absent)
+        {
+            $groupSettings.Remove($this.Name)
+            return
+        }
+
+        if ($null -eq $groupSettings)
+        {
+            $groupSettings = @{}
+            [ExampleSetting]::settings[$this.Group] = $groupSettings
+        }
+
+        if (-not $groupSettings.ContainsKey($this.Name))
+        {
+            $groupSettings[$this.Name] = @{
+                Hidden = $false
+            }
+        }
+
+        $setting = $groupSettings[$this.Name]
+        foreach ($propertyName in @('Value', 'Enabled', 'Hidden'))
+        {
+            if ($properties.ContainsKey($propertyName))
+            {
+                $setting[$propertyName] = $properties[$propertyName]
+            }
+        }
     }
 
     static [ExampleSetting[]] Export()
@@ -132,10 +226,13 @@ class ExampleSetting : ResourceBase
                     continue
                 }
 
+                $setting = $groupSettings[$settingName]
                 $this.NewExportInstance(@{
-                    Group = $groupName
-                    Name  = $settingName
-                    Value = $groupSettings[$settingName]
+                    Group   = $groupName
+                    Name    = $settingName
+                    Value   = $setting.Value
+                    Enabled = $setting.Enabled
+                    Hidden  = $setting.Hidden
                 })
             }
         }
