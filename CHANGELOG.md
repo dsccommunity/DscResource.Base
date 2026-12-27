@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `ExportInstances()` for resources that support Microsoft DSC export
     with or without a filter.
   - Add `NewExportInstance()` to report missing keys and mandatory settings
-    and reject credentials and secure strings, including dictionary entries.
+    and reject credentials and secure strings in lists and dictionaries.
     If omitted, `Ensure` defaults to `Present` even with a different enum.
 - Wiki
   - Show how to register a resource and export it with PowerShell or

@@ -213,12 +213,44 @@ class MockRequiredCredential : ResourceBase
     }
 
     Context 'When the resource has optional credential collections' {
+        BeforeDiscovery {
+            $mockPopulatedLists = @(
+                @{
+                    MockProperty   = 'Accounts'
+                    MockList       = 'Credentials'
+                    MockMessageKey = 'InvalidExportProperty'
+                }
+                @{
+                    MockProperty   = 'Tokens'
+                    MockList       = 'SecureStrings'
+                    MockMessageKey = 'InvalidExportProperty'
+                }
+                @{
+                    MockProperty   = 'Items'
+                    MockList       = 'ObjectsWithCredential'
+                    MockMessageKey = 'SensitiveExportValue'
+                }
+                @{
+                    MockProperty   = 'Items'
+                    MockList       = 'ObjectsWithSecureString'
+                    MockMessageKey = 'SensitiveExportValue'
+                }
+            )
+        }
+
         BeforeAll {
+            $mockUserName = [System.Guid]::NewGuid().ToString()
+            $mockPassword = [System.Guid]::NewGuid().ToString()
+            $mockSecureString = ConvertTo-SecureString -String $mockPassword -AsPlainText -Force
+            $mockCredential = [PSCredential]::new($mockUserName, $mockSecureString)
+
             $mockCollectionClass = @'
 using module DscResource.Base
 
 class MockExportCollections : ResourceBase
 {
+    hidden static [PSCredential] $DefaultCredential
+
     [DscProperty(Key)]
     [System.String] $Name
 
@@ -227,26 +259,88 @@ class MockExportCollections : ResourceBase
     [PSCredential] $Credential
 
     [DscProperty()]
-    [System.Collections.Generic.List[PSCredential]] $Accounts = @([PSCredential]::Empty)
+    [System.Collections.Generic.List[PSCredential]] $Accounts = @([MockExportCollections]::DefaultCredential)
+
+    [DscProperty()]
+    [System.Collections.Generic.List[SecureString]] $Tokens = @([MockExportCollections]::DefaultCredential.Password)
+
+    [DscProperty()]
+    [System.Collections.Generic.List[System.Object]] $Items
 
     [DscProperty()]
     [System.Collections.Generic.Dictionary[System.String, SecureString]] $Secrets = @{}
 }
 
+[MockExportCollections]::DefaultCredential = $mockCredential
 [MockExportCollections]::new()
 '@
 
-            $mockCollections = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockCollectionClass))
+            $mockCollections = InModuleScope -Parameters @{ MockCredential = $mockCredential } -ScriptBlock (
+                [ScriptBlock]::Create($mockCollectionClass)
+            )
+
+            $mockLists = @{
+                Credentials             = [System.Collections.Generic.List[PSCredential]] @($mockCredential)
+                SecureStrings           = [System.Collections.Generic.List[SecureString]] @($mockSecureString)
+                ObjectsWithCredential   = [System.Collections.Generic.List[System.Object]] @('safe', $mockCredential)
+                ObjectsWithSecureString = [System.Collections.Generic.List[System.Object]] @('safe', $mockSecureString)
+            }
+        }
+
+        AfterAll {
+            $mockCollections.GetType()::DefaultCredential = $null
+            $mockSecureString.Dispose()
         }
 
         It 'Should leave a null credential unchanged and clear sensitive collections' {
-            InModuleScope -Parameters @{ MockCollections = $mockCollections } -ScriptBlock {
+            InModuleScope -Parameters @{
+                MockCollections = $mockCollections
+                MockUserName    = $mockUserName
+                MockPassword    = $mockPassword
+            } -ScriptBlock {
+                ($mockCollections.Accounts[0].UserName -ceq $mockUserName) | Should -BeTrue
+                ($mockCollections.Accounts[0].Password.Length -gt 0) | Should -BeTrue
+                ($mockCollections.Tokens[0].Length -gt 0) | Should -BeTrue
+
                 Set-StrictMode -Version 1.0
                 $mockResult = $mockCollections.NewExportInstance(@{ Name = 'Current' })
 
+                ($mockResult.Name -ceq 'Current') | Should -BeTrue
                 ($null -eq $mockResult.Credential) | Should -BeTrue
                 ($null -eq $mockResult.Accounts) | Should -BeTrue
+                ($null -eq $mockResult.Tokens) | Should -BeTrue
                 ($null -eq $mockResult.Secrets) | Should -BeTrue
+
+                $mockJson = ConvertTo-Json -InputObject $mockResult -Depth 6 -Compress
+                $mockJson.Contains($mockUserName) | Should -BeFalse
+                $mockJson.Contains($mockPassword) | Should -BeFalse
+            }
+        }
+
+        It 'Should reject <MockList> in <MockProperty> without exposing sensitive data' -ForEach $mockPopulatedLists {
+            InModuleScope -Parameters @{
+                MockCollections = $mockCollections
+                MockProperty    = $mockProperty
+                MockValues      = $mockLists[$mockList]
+                MockMessageKey  = $mockMessageKey
+            } -ScriptBlock {
+                $mockProperties = @{
+                    Name          = 'Current'
+                    $mockProperty = $mockValues
+                }
+                $mockExpected = $mockCollections.localizedData[$mockMessageKey] -f $mockProperty, 'MockExportCollections'
+                $mockOutput = [System.Collections.Generic.List[System.Object]]::new()
+
+                Set-StrictMode -Version 1.0
+                $mockError = {
+                    $mockCollections.NewExportInstance($mockProperties) |
+                        ForEach-Object -Process { $mockOutput.Add($_) }
+                } | Should -Throw -PassThru
+
+                $mockOutput.Count | Should -Be 0
+
+                # Compare the complete message without printing its contents on failure.
+                ($mockError.Exception.Message -ceq $mockExpected) | Should -BeTrue
             }
         }
 
