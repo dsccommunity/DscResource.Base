@@ -83,6 +83,7 @@ class ResourceBase
         $resourceType = $this.GetType()
         $instance = [System.Activator]::CreateInstance($resourceType)
         $exportable = @{}
+        $missingProperties = [System.Collections.Generic.List[System.String]]::new()
 
         foreach ($property in $resourceType.GetProperties())
         {
@@ -93,10 +94,22 @@ class ResourceBase
                 continue
             }
 
-            # Clear credentials even if the constructor provided a default.
-            if ($property.PropertyType -in @([PSCredential], [SecureString], [PSCredential[]], [SecureString[]]))
+            # Check the declared type even when a collection is empty.
+            $propertyType = $property.PropertyType
+            $types = @($propertyType, $propertyType.GetElementType()) + $propertyType.GetGenericArguments()
+
+            if ($types -contains [PSCredential] -or $types -contains [SecureString])
             {
-                $instance.($property.Name) = $null
+                if ($attribute.Key -or $attribute.Mandatory)
+                {
+                    # The export cannot supply a required secret.
+                    $missingProperties.Add($property.Name)
+                }
+                elseif ($null -ne $instance.($property.Name))
+                {
+                    $instance.($property.Name) = $null
+                }
+
                 continue
             }
 
@@ -125,12 +138,19 @@ class ResourceBase
             }
             elseif (($attribute.Key -or $attribute.Mandatory) -and $null -eq $properties[$name])
             {
-                $message = $this.localizedData.New_ExportInstance_MissingProperty -f $name, $resourceType.Name
-                New-InvalidDataException -ErrorId 'RB0016' -Message $message
+                $missingProperties.Add($name)
             }
 
             # Check constructor defaults and the values after type conversion.
             $this.AssertExportValue($name, $instance.$name)
+        }
+
+        if ($missingProperties.Count -gt 0)
+        {
+            $missingProperties.Sort([System.StringComparer]::OrdinalIgnoreCase)
+            $message = $this.localizedData.New_ExportInstance_MissingProperty -f
+                ($missingProperties -join ', '), $resourceType.Name
+            New-InvalidDataException -ErrorId 'RB0016' -Message $message
         }
 
         return $instance
@@ -138,7 +158,15 @@ class ResourceBase
 
     hidden [void] AssertExportValue([System.String] $name, [System.Object] $value)
     {
-        foreach ($item in $value)
+        $items = $value
+
+        if ($value -is [System.Collections.IDictionary])
+        {
+            # Access the dictionary members even if the input has a key named Keys or Values.
+            $items = @($value.psbase.Keys) + @($value.psbase.Values)
+        }
+
+        foreach ($item in $items)
         {
             if ($item -is [PSCredential] -or $item -is [SecureString])
             {

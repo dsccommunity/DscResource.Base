@@ -113,7 +113,7 @@ class MockExportResource : MockExportBase
     [DscProperty()]
     [System.String] $Login
 
-    [DscProperty(Mandatory)]
+    [DscProperty()]
     [PSCredential] $Credential = [PSCredential]::Empty
 
     [DscProperty()]
@@ -124,6 +124,9 @@ class MockExportResource : MockExportBase
 
     [DscProperty()]
     [SecureString[]] $Secrets
+
+    [DscProperty()]
+    [System.Collections.Hashtable] $Settings
 }
 
 [MockExportResource]::new()
@@ -151,7 +154,7 @@ class MockExportResource : MockExportBase
         $mockFilter.Name | Should -BeExactly 'Filter'
     }
 
-    Context 'When the resource requires a credential' {
+    Context 'When the constructor sets optional credentials' {
         It 'Should clear credential and secure string defaults from the new instance' {
             InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
                 Set-StrictMode -Version 1.0
@@ -163,6 +166,151 @@ class MockExportResource : MockExportBase
 
                 ($null -eq $mockResult.Credential) | Should -BeTrue
                 ($null -eq $mockResult.Token) | Should -BeTrue
+            }
+        }
+    }
+
+    Context 'When a credential is mandatory' {
+        BeforeAll {
+            $mockRequiredClass = @'
+using module DscResource.Base
+
+class MockRequiredCredential : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty(Mandatory)]
+    [PSCredential] $Credential = [PSCredential]::Empty
+}
+
+[MockRequiredCredential]::new()
+'@
+
+            $mockRequired = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockRequiredClass))
+        }
+
+        It 'Should reject an export that cannot include the required credential' {
+            InModuleScope -Parameters @{ MockRequired = $mockRequired } -ScriptBlock {
+                $mockMessage = $mockRequired.localizedData.New_ExportInstance_MissingProperty -f
+                    'Credential', 'MockRequiredCredential'
+
+                Set-StrictMode -Version 1.0
+                { $mockRequired.NewExportInstance(@{ Name = 'Current' }) } |
+                    Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+
+        It 'Should identify the missing key and credential together' {
+            InModuleScope -Parameters @{ MockRequired = $mockRequired } -ScriptBlock {
+                $mockMessage = $mockRequired.localizedData.New_ExportInstance_MissingProperty -f
+                    'Credential, Name', 'MockRequiredCredential'
+
+                Set-StrictMode -Version 1.0
+                { $mockRequired.NewExportInstance(@{}) } | Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+    }
+
+    Context 'When the resource has optional credential collections' {
+        BeforeAll {
+            $mockCollectionClass = @'
+using module DscResource.Base
+
+class MockExportCollections : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty()]
+    [ValidateNotNull()]
+    [PSCredential] $Credential
+
+    [DscProperty()]
+    [System.Collections.Generic.List[PSCredential]] $Accounts = @([PSCredential]::Empty)
+
+    [DscProperty()]
+    [System.Collections.Generic.Dictionary[System.String, SecureString]] $Secrets = @{}
+}
+
+[MockExportCollections]::new()
+'@
+
+            $mockCollections = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockCollectionClass))
+        }
+
+        It 'Should leave a null credential unchanged and clear sensitive collections' {
+            InModuleScope -Parameters @{ MockCollections = $mockCollections } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockCollections.NewExportInstance(@{ Name = 'Current' })
+
+                ($null -eq $mockResult.Credential) | Should -BeTrue
+                ($null -eq $mockResult.Accounts) | Should -BeTrue
+                ($null -eq $mockResult.Secrets) | Should -BeTrue
+            }
+        }
+
+        It 'Should reject even an empty list declared to hold credentials' {
+            InModuleScope -Parameters @{ MockCollections = $mockCollections } -ScriptBlock {
+                $mockMessage = $mockCollections.localizedData.InvalidExportProperty -f
+                    'Accounts', 'MockExportCollections'
+                $mockProperties = @{
+                    Name     = 'Current'
+                    Accounts = @()
+                }
+
+                Set-StrictMode -Version 1.0
+                { $mockCollections.NewExportInstance($mockProperties) } | Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+    }
+
+    Context 'When a DSC property contains a dictionary' {
+        BeforeDiscovery {
+            $mockSensitiveMaps = @(
+                @{
+                    MockCase     = 'a credential in a value'
+                    MockSettings = @{
+                        Values  = 'safe'
+                        Account = [PSCredential]::Empty
+                    }
+                }
+                @{
+                    MockCase     = 'a secure string in a key'
+                    MockSettings = @{ ([SecureString]::new()) = 'safe' }
+                }
+            )
+        }
+
+        It 'Should reject <MockCase>' -ForEach $mockSensitiveMaps {
+            InModuleScope -Parameters @{
+                MockFilter   = $mockFilter
+                MockSettings = $mockSettings
+            } -ScriptBlock {
+                $mockMessage = $mockFilter.localizedData.SensitiveExportValue -f 'Settings', 'MockExportResource'
+                $mockProperties = @{
+                    Name     = 'Current'
+                    Enabled  = $false
+                    Count    = 0
+                    Settings = $mockSettings
+                }
+
+                Set-StrictMode -Version 1.0
+                { $mockFilter.NewExportInstance($mockProperties) } | Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+
+        It 'Should keep ordinary dictionary values' {
+            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockFilter.NewExportInstance(@{
+                    Name     = 'Current'
+                    Enabled  = $false
+                    Count    = 0
+                    Settings = @{ Retries = 0 }
+                })
+
+                $mockResult.Settings.Retries | Should -Be 0
             }
         }
     }

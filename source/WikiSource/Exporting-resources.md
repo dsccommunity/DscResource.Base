@@ -48,9 +48,20 @@ and return types shown below.
 Document which properties callers can filter on. Leave optional filter keys
 unset by default. A default value can make an omitted key look like a filter.
 
+> [!WARNING]
+> Use `Microsoft.Adapter/PowerShell` for filtered exports. The
+> `Microsoft.Adapter/WindowsPowerShell` adapter calls `Export()` without
+> passing the filter and can return every instance.
+
 Return a typed array even for a single match. If nothing matches, return an
 empty array. If the read fails, throw a terminating error so callers can tell
 a failed read from an empty result. Avoid returning partial results.
+
+> [!NOTE]
+> In _Microsoft DSC_ `3.4.0-preview.6`, the PowerShell adapter can report an
+> error and exit with code `2` for an empty export. Keep returning an empty
+> array when nothing matches. See
+> [PowerShell/DSC#1954](https://github.com/PowerShell/DSC/issues/1954).
 
 ## Try a resource with two keys
 
@@ -63,10 +74,24 @@ Leave **Value** unset. If you supply **Value** or a blank key, the example
 stops with an error. **Credential** is a connection input. The in-memory
 example needs no credentials and leaves that property empty in each result.
 
-Make sure PowerShell can find the built _DscResource.Base_ module. Save this
-code as `ExampleSetting.psm1`. Beside it, create the folder `en-US` and save
-`@{}` in `en-US/ExampleSetting.strings.psd1`. The base class loads that file
-when it creates an instance.
+Make sure the built _DscResource.Base_ module is on `$env:PSModulePath`.
+Create an `ExampleSetting` folder under one of the directories on that path.
+In this folder, save the following manifest as `ExampleSetting.psd1`.
+The PowerShell adapter uses `DscResourcesToExport` to discover the resource.
+
+```powershell
+@{
+    RootModule           = 'ExampleSetting.psm1'
+    ModuleVersion        = '1.0.0'
+    GUID                 = '3309fa3c-ff86-4c8d-848c-a2e14af237d1'
+    DscResourcesToExport = @('ExampleSetting')
+}
+```
+
+In the same folder, create the `en-US` subfolder and save `@{}` in
+`en-US/ExampleSetting.strings.psd1`. The base class loads this file when
+it creates an instance. Save the code below as `ExampleSetting.psm1` next
+to the manifest.
 
 <!-- markdownlint-disable MD013 -->
 
@@ -197,23 +222,29 @@ property in the hashtable. The helper rejects missing or null values for
 these properties. If the resource declares **Ensure** and you omit it,
 the helper sets it to `Present`. An explicit state takes precedence.
 Check the constructor defaults of all other properties before export.
+Use nullable value types such as `[Nullable[System.Int32]]` so you can
+distinguish an unread setting from an actual value of `0` or `$false`.
 
-> [!NOTE]
-> The helper clears defaults on properties declared as `PSCredential` or
-> `SecureString`, including arrays of those types. It rejects those properties
-> in the hashtable, even if they are mandatory. Supply any required credentials
-> separately before applying the configuration. The helper checks values and
-> array elements before conversion and in the result, including constructor
-> defaults. It cannot recognize a secret stored as text or inspect every
-> nested object. Check those values yourself.
+> [!IMPORTANT]
+> `NewExportInstance()` cannot export a resource with a key or mandatory
+> property that requires a credential or secure string. _Microsoft DSC_
+> validates the export against the desired-state schema. Keep credentials
+> optional if the resource can work without them. Supply credentials
+> separately when you apply the configuration.
+
+The helper rejects properties declared as `PSCredential` or `SecureString`,
+including arrays and generic collections with these types as direct type
+arguments. It clears their optional defaults. It checks values before
+conversion and in the result, including array elements and the immediate
+keys and values of dictionaries. Check deeper objects and sensitive text
+yourself.
 
 ## Check the results
 
-Start a new PowerShell session in the folder that contains the module and
-run these commands.
+Start a new PowerShell session with both modules on `$env:PSModulePath`.
 
 ```powershell
-using module ./ExampleSetting.psm1
+using module ExampleSetting
 
 [ExampleSetting]::Export()
 
@@ -231,6 +262,19 @@ $filter.Name = 'Missing'
 The first call returns three settings. The second returns both retry counts.
 The third returns only the web setting with a value of `0`. The last command
 prints `0` because no setting matches both keys.
+
+To run the first two exports through _Microsoft DSC_, use the
+`Microsoft.Adapter/PowerShell` adapter with a version that supports
+filtered export. Use the property names from the adapter schema. In this
+example the JSON filter uses `name`.
+
+```powershell
+dsc resource export -r ExampleSetting/ExampleSetting
+dsc resource export -r ExampleSetting/ExampleSetting -i '{"name":"Retries"}'
+```
+
+The first configuration contains all three settings. The second contains
+only the two `Retries` settings.
 
 When you adapt this example, replace the in-memory data with a read from
 your target. Test both calls, a partial filter, an empty result and a failed
