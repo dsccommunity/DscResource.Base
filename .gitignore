@@ -1,3 +1,8 @@
 .vscode
 .vs
 output/
+.codex
+.agents
+.github/instructions
+AGENTS.md
+.github/scripts
