@@ -73,6 +73,507 @@ Describe 'ResourceBase' {
     }
 }
 
+Describe 'ResourceBase\ExportInstances()' -Tag 'ExportInstances' {
+    It 'Should throw for a resource without an export implementation' {
+        InModuleScope -ScriptBlock {
+            $mockInstance = [ResourceBase]::new()
+            $mockMessage = $mockInstance.localizedData.ExportInstancesMethodNotImplemented -f 'ResourceBase'
+
+            { $mockInstance.ExportInstances($null) } | Should -Throw -ExpectedMessage $mockMessage
+        }
+    }
+}
+
+Describe 'ResourceBase\NewExportInstance()' -Tag 'NewExportInstance' {
+    BeforeAll {
+        Mock -CommandName Get-ClassName -MockWith {
+            @('ResourceBase')
+        }
+
+        $mockClass = @'
+using module DscResource.Base
+
+class MockExportBase : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+}
+
+class MockExportResource : MockExportBase
+{
+    [DscProperty(Mandatory)]
+    [Nullable[System.Boolean]] $Enabled
+
+    [DscProperty(Mandatory)]
+    [Nullable[System.Int32]] $Count
+
+    [DscProperty(Mandatory)]
+    [Ensure] $Ensure = [Ensure]::Absent
+
+    [DscProperty()]
+    [System.String] $Login
+
+    [DscProperty()]
+    [PSCredential] $Credential = [PSCredential]::Empty
+
+    [DscProperty()]
+    [SecureString] $Token = [SecureString]::new()
+
+    [DscProperty()]
+    [PSCredential[]] $Accounts
+
+    [DscProperty()]
+    [SecureString[]] $Secrets
+
+    [DscProperty()]
+    [System.Collections.Hashtable] $Settings
+}
+
+[MockExportResource]::new()
+'@
+
+        $mockFilter = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockClass))
+    }
+
+    It 'Should return a new instance of the derived type with inherited keys and explicit false and zero values' {
+        $mockFilter.Name = 'Filter'
+        $mockFilter.Login = 'FilterLogin'
+        $mockFilter.ExcludeDscProperties = @('Name')
+
+        $mockResult = $mockFilter.NewExportInstance(@{
+            Name    = 'Current'
+            Enabled = $false
+            Count   = 0
+        })
+
+        $mockResult.GetType() | Should -Be $mockFilter.GetType()
+        $mockResult.Name | Should -BeExactly 'Current'
+        $mockResult.Enabled | Should -Be $false
+        $mockResult.Count | Should -Be 0
+        $mockResult.Login | Should -BeNullOrEmpty
+        $mockFilter.Name | Should -BeExactly 'Filter'
+    }
+
+    Context 'When the constructor sets optional credentials' {
+        It 'Should clear credential and secure string defaults from the new instance' {
+            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockFilter.NewExportInstance(@{
+                    Name    = 'Current'
+                    Enabled = $true
+                    Count   = 1
+                })
+
+                ($null -eq $mockResult.Credential) | Should -BeTrue
+                ($null -eq $mockResult.Token) | Should -BeTrue
+            }
+        }
+    }
+
+    Context 'When a credential is mandatory' {
+        BeforeAll {
+            $mockRequiredClass = @'
+using module DscResource.Base
+
+class MockRequiredCredential : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty(Mandatory)]
+    [PSCredential] $Credential = [PSCredential]::Empty
+}
+
+[MockRequiredCredential]::new()
+'@
+
+            $mockRequired = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockRequiredClass))
+        }
+
+        It 'Should reject an export that cannot include the required credential' {
+            InModuleScope -Parameters @{ MockRequired = $mockRequired } -ScriptBlock {
+                $mockMessage = $mockRequired.localizedData.New_ExportInstance_MissingProperty -f
+                    'Credential', 'MockRequiredCredential'
+
+                Set-StrictMode -Version 1.0
+                { $mockRequired.NewExportInstance(@{ Name = 'Current' }) } |
+                    Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+
+        It 'Should identify the missing key and credential together' {
+            InModuleScope -Parameters @{ MockRequired = $mockRequired } -ScriptBlock {
+                $mockMessage = $mockRequired.localizedData.New_ExportInstance_MissingProperty -f
+                    'Credential, Name', 'MockRequiredCredential'
+
+                Set-StrictMode -Version 1.0
+                { $mockRequired.NewExportInstance(@{}) } | Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+    }
+
+    Context 'When the resource has optional credential collections' {
+        BeforeDiscovery {
+            $mockPopulatedLists = @(
+                @{
+                    MockProperty   = 'Accounts'
+                    MockList       = 'Credentials'
+                    MockMessageKey = 'InvalidExportProperty'
+                }
+                @{
+                    MockProperty   = 'Tokens'
+                    MockList       = 'SecureStrings'
+                    MockMessageKey = 'InvalidExportProperty'
+                }
+                @{
+                    MockProperty   = 'Items'
+                    MockList       = 'ObjectsWithCredential'
+                    MockMessageKey = 'SensitiveExportValue'
+                }
+                @{
+                    MockProperty   = 'Items'
+                    MockList       = 'ObjectsWithSecureString'
+                    MockMessageKey = 'SensitiveExportValue'
+                }
+            )
+        }
+
+        BeforeAll {
+            $mockUserName = [System.Guid]::NewGuid().ToString()
+            $mockPassword = [System.Guid]::NewGuid().ToString()
+            $mockSecureString = ConvertTo-SecureString -String $mockPassword -AsPlainText -Force
+            $mockCredential = [PSCredential]::new($mockUserName, $mockSecureString)
+
+            $mockCollectionClass = @'
+using module DscResource.Base
+
+class MockExportCollections : ResourceBase
+{
+    hidden static [PSCredential] $DefaultCredential
+
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty()]
+    [ValidateNotNull()]
+    [PSCredential] $Credential
+
+    [DscProperty()]
+    [System.Collections.Generic.List[PSCredential]] $Accounts = @([MockExportCollections]::DefaultCredential)
+
+    [DscProperty()]
+    [System.Collections.Generic.List[SecureString]] $Tokens = @([MockExportCollections]::DefaultCredential.Password)
+
+    [DscProperty()]
+    [System.Collections.Generic.List[System.Object]] $Items
+
+    [DscProperty()]
+    [System.Collections.Generic.Dictionary[System.String, SecureString]] $Secrets = @{}
+}
+
+[MockExportCollections]::DefaultCredential = $mockCredential
+[MockExportCollections]::new()
+'@
+
+            $mockCollections = InModuleScope -Parameters @{ MockCredential = $mockCredential } -ScriptBlock (
+                [ScriptBlock]::Create($mockCollectionClass)
+            )
+
+            $mockLists = @{
+                Credentials             = [System.Collections.Generic.List[PSCredential]] @($mockCredential)
+                SecureStrings           = [System.Collections.Generic.List[SecureString]] @($mockSecureString)
+                ObjectsWithCredential   = [System.Collections.Generic.List[System.Object]] @('safe', $mockCredential)
+                ObjectsWithSecureString = [System.Collections.Generic.List[System.Object]] @('safe', $mockSecureString)
+            }
+        }
+
+        AfterAll {
+            $mockCollections.GetType()::DefaultCredential = $null
+            $mockSecureString.Dispose()
+        }
+
+        It 'Should leave a null credential unchanged and clear sensitive collections' {
+            InModuleScope -Parameters @{
+                MockCollections = $mockCollections
+                MockUserName    = $mockUserName
+                MockPassword    = $mockPassword
+            } -ScriptBlock {
+                ($mockCollections.Accounts[0].UserName -ceq $mockUserName) | Should -BeTrue
+                ($mockCollections.Accounts[0].Password.Length -gt 0) | Should -BeTrue
+                ($mockCollections.Tokens[0].Length -gt 0) | Should -BeTrue
+
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockCollections.NewExportInstance(@{ Name = 'Current' })
+
+                ($mockResult.Name -ceq 'Current') | Should -BeTrue
+                ($null -eq $mockResult.Credential) | Should -BeTrue
+                ($null -eq $mockResult.Accounts) | Should -BeTrue
+                ($null -eq $mockResult.Tokens) | Should -BeTrue
+                ($null -eq $mockResult.Secrets) | Should -BeTrue
+
+                $mockJson = ConvertTo-Json -InputObject $mockResult -Depth 6 -Compress
+                $mockJson.Contains($mockUserName) | Should -BeFalse
+                $mockJson.Contains($mockPassword) | Should -BeFalse
+            }
+        }
+
+        It 'Should reject <MockList> in <MockProperty> without exposing sensitive data' -ForEach $mockPopulatedLists {
+            InModuleScope -Parameters @{
+                MockCollections = $mockCollections
+                MockProperty    = $mockProperty
+                MockValues      = $mockLists[$mockList]
+                MockMessageKey  = $mockMessageKey
+            } -ScriptBlock {
+                $mockProperties = @{
+                    Name          = 'Current'
+                    $mockProperty = $mockValues
+                }
+                $mockExpected = $mockCollections.localizedData[$mockMessageKey] -f $mockProperty, 'MockExportCollections'
+                $mockOutput = [System.Collections.Generic.List[System.Object]]::new()
+
+                Set-StrictMode -Version 1.0
+                $mockError = {
+                    $mockCollections.NewExportInstance($mockProperties) |
+                        ForEach-Object -Process { $mockOutput.Add($_) }
+                } | Should -Throw -PassThru
+
+                $mockOutput.Count | Should -Be 0
+
+                # Compare the complete message without printing its contents on failure.
+                ($mockError.Exception.Message -ceq $mockExpected) | Should -BeTrue
+            }
+        }
+
+        It 'Should reject even an empty list declared to hold credentials' {
+            InModuleScope -Parameters @{ MockCollections = $mockCollections } -ScriptBlock {
+                $mockMessage = $mockCollections.localizedData.InvalidExportProperty -f
+                    'Accounts', 'MockExportCollections'
+                $mockProperties = @{
+                    Name     = 'Current'
+                    Accounts = @()
+                }
+
+                Set-StrictMode -Version 1.0
+                { $mockCollections.NewExportInstance($mockProperties) } | Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+    }
+
+    Context 'When a DSC property contains a dictionary' {
+        BeforeDiscovery {
+            $mockSensitiveMaps = @(
+                @{
+                    MockCase     = 'a credential in a value'
+                    MockSettings = @{
+                        Values  = 'safe'
+                        Account = [PSCredential]::Empty
+                    }
+                }
+                @{
+                    MockCase     = 'a secure string in a key'
+                    MockSettings = @{ ([SecureString]::new()) = 'safe' }
+                }
+            )
+        }
+
+        It 'Should reject <MockCase>' -ForEach $mockSensitiveMaps {
+            InModuleScope -Parameters @{
+                MockFilter   = $mockFilter
+                MockSettings = $mockSettings
+            } -ScriptBlock {
+                $mockMessage = $mockFilter.localizedData.SensitiveExportValue -f 'Settings', 'MockExportResource'
+                $mockProperties = @{
+                    Name     = 'Current'
+                    Enabled  = $false
+                    Count    = 0
+                    Settings = $mockSettings
+                }
+
+                Set-StrictMode -Version 1.0
+                { $mockFilter.NewExportInstance($mockProperties) } | Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+
+        It 'Should keep ordinary dictionary values' {
+            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockFilter.NewExportInstance(@{
+                    Name     = 'Current'
+                    Enabled  = $false
+                    Count    = 0
+                    Settings = @{ Retries = 0 }
+                })
+
+                $mockResult.Settings.Retries | Should -Be 0
+            }
+        }
+    }
+
+    Context 'When a key or mandatory property is missing or null' {
+        BeforeDiscovery {
+            $mockMissingProperties = @(
+                @{
+                    MockName       = 'Name'
+                    MockProperties = @{
+                        Enabled = $false
+                        Count   = 0
+                    }
+                }
+                @{
+                    MockName       = 'Enabled'
+                    MockProperties = @{
+                        Name  = 'Current'
+                        Count = 0
+                    }
+                }
+                @{
+                    MockName       = 'Count'
+                    MockProperties = @{
+                        Name    = 'Current'
+                        Enabled = $false
+                        Count   = $null
+                    }
+                }
+            )
+        }
+
+        It 'Should identify the missing property <MockName>' -ForEach $mockMissingProperties {
+            InModuleScope -Parameters @{
+                MockFilter     = $mockFilter
+                MockName       = $MockName
+                MockProperties = $MockProperties
+            } -ScriptBlock {
+                $mockMessage = $mockFilter.localizedData.New_ExportInstance_MissingProperty -f $MockName, 'MockExportResource'
+
+                Set-StrictMode -Version 1.0
+                $null = { $mockFilter.NewExportInstance($MockProperties) } |
+                    Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+    }
+
+    Context 'When the resource declares Ensure' {
+        It 'Should report an existing instance as present by default' {
+            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockFilter.NewExportInstance(@{
+                    Name    = 'Current'
+                    Enabled = $false
+                    Count   = 0
+                })
+
+                $mockResult.Ensure | Should -Be ([Ensure]::Present)
+            }
+        }
+
+        It 'Should preserve an explicit state' {
+            InModuleScope -Parameters @{ MockFilter = $mockFilter } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockFilter.NewExportInstance(@{
+                    Name    = 'Current'
+                    Enabled = $false
+                    Count   = 0
+                    Ensure  = 'Absent'
+                })
+
+                $mockResult.Ensure | Should -Be ([Ensure]::Absent)
+            }
+        }
+    }
+
+    Context 'When the resource uses a different numeric value for Present' {
+        BeforeAll {
+            $mockAlternateClass = @'
+using module DscResource.Base
+
+enum MockEnsure
+{
+    Present = 0
+    Absent = 1
+}
+
+class MockAlternateResource : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty(Mandatory)]
+    [MockEnsure] $Ensure = [MockEnsure]::Absent
+}
+
+[MockAlternateResource]::new()
+'@
+
+            $mockAlternate = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockAlternateClass))
+        }
+
+        It 'Should select Present by name if Ensure is omitted' {
+            InModuleScope -Parameters @{ MockAlternate = $mockAlternate } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockAlternate.NewExportInstance(@{ Name = 'Current' })
+
+                $mockResult.Ensure.ToString() | Should -BeExactly 'Present'
+            }
+        }
+    }
+
+    Context 'When a constructor supplies a sensitive value in an object property' {
+        BeforeAll {
+            $mockDefaultClass = @'
+using module DscResource.Base
+
+class MockExportDefaults : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty()]
+    [System.Object[]] $Metadata = @('first', [PSCredential]::Empty)
+}
+
+[MockExportDefaults]::new()
+'@
+
+            $mockDefaults = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockDefaultClass))
+        }
+
+        It 'Should reject a credential in the default array' {
+            InModuleScope -Parameters @{ MockDefaults = $mockDefaults } -ScriptBlock {
+                $mockMessage = $mockDefaults.localizedData.SensitiveExportValue -f 'Metadata', 'MockExportDefaults'
+
+                Set-StrictMode -Version 1.0
+                $null = { $mockDefaults.NewExportInstance(@{ Name = 'Current' }) } |
+                    Should -Throw -ExpectedMessage $mockMessage
+            }
+        }
+    }
+
+    It 'Should reject the property <MockName> before converting its value' -ForEach @(
+        @{ MockName = 'Unknown' }
+        @{ MockName = 'CachedDesiredState' }
+        @{ MockName = 'credential' }
+        @{ MockName = 'Token' }
+        @{ MockName = 'Accounts' }
+        @{ MockName = 'Secrets' }
+    ) {
+        $mockMessage = $mockFilter.localizedData.InvalidExportProperty -f $MockName, 'MockExportResource'
+
+        { $mockFilter.NewExportInstance(@{ $MockName = 'invalid' }) } | Should -Throw -ExpectedMessage $mockMessage
+    }
+
+    It 'Should reject a credential passed to a string property' {
+        $mockMessage = $mockFilter.localizedData.SensitiveExportValue -f 'Login', 'MockExportResource'
+
+        { $mockFilter.NewExportInstance(@{ Login = [PSCredential]::Empty }) } | Should -Throw -ExpectedMessage $mockMessage
+    }
+
+    It 'Should reject a secure string among other values' {
+        $mockMessage = $mockFilter.localizedData.SensitiveExportValue -f 'Login', 'MockExportResource'
+
+        { $mockFilter.NewExportInstance(@{ Login = @('first', [SecureString]::new()) }) } | Should -Throw -ExpectedMessage $mockMessage
+    }
+}
+
 Describe 'ResourceBase\GetCurrentState()' -Tag 'GetCurrentState' {
     Context 'When the required methods are not overridden' {
         BeforeAll {

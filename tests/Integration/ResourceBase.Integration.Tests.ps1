@@ -24,5 +24,89 @@ BeforeDiscovery {
 }
 
 Describe 'ResourceBase' {
-    # TODO: We must add integration tests here.
+    Context 'When a resource supports export' {
+        BeforeAll {
+            $modulePath = "$PSScriptRoot/Fixtures/ExampleSetting/ExampleSetting.psm1"
+            $module = Import-Module -Name $modulePath -PassThru -ErrorAction 'Stop'
+            $resourceType = & $module { [ExampleSetting] }
+        }
+
+        AfterAll {
+            $module | Remove-Module -Force -ErrorAction 'Stop'
+        }
+
+        It 'Should return all settings as instances of the concrete resource' {
+            $settings = $resourceType::Export()
+
+            $settings.GetType() | Should -Be $resourceType.MakeArrayType()
+            $settings | Should -HaveCount 3
+            $settings.Group | Should -Contain 'Mail'
+            $settings.Group | Should -Contain 'Web'
+        }
+
+        It 'Should match one key across groups and read the actual value' {
+            $filter = $resourceType::new()
+            $filter.Name = 'Retries'
+            $filter.Credential = [PSCredential]::new('ExampleLogin', [SecureString]::new())
+
+            $settings = $resourceType::Export($filter)
+
+            $settings | Should -HaveCount 2
+            ($settings | Where-Object -Property Group -EQ 'Mail').Value | Should -Be 3
+            ($settings | Where-Object -Property Group -EQ 'Web').Value | Should -Be 0
+
+            foreach ($setting in $settings)
+            {
+                ($null -eq $setting.Credential) | Should -BeTrue
+            }
+
+            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should -BeTrue
+        }
+
+        It 'Should reject a Value filter even if the group matches' {
+            $filter = $resourceType::new()
+            $filter.Group = 'Web'
+            $filter.Value = 0
+
+            $null = { $resourceType::Export($filter) } | Should -Throw
+        }
+
+        It 'Should reject an empty group instead of searching all groups' {
+            $filter = $resourceType::new()
+            $filter.Group = ''
+            $filter.Name = 'Retries'
+
+            $null = { $resourceType::Export($filter) } | Should -Throw
+        }
+
+        It 'Should reject a name that contains only spaces' {
+            $filter = $resourceType::new()
+            $filter.Name = ' '
+
+            $null = { $resourceType::Export($filter) } | Should -Throw
+        }
+
+        It 'Should apply both keys and keep the result in an array' {
+            $filter = $resourceType::new()
+            $filter.Group = 'Web'
+            $filter.Name = 'Retries'
+
+            $settings = $resourceType::Export($filter)
+
+            $settings.GetType() | Should -Be $resourceType.MakeArrayType()
+            $settings | Should -HaveCount 1
+            $settings[0].Group | Should -Be 'Web'
+            $settings[0].Name | Should -Be 'Retries'
+        }
+
+        It 'Should return an empty array for an unmatched group' {
+            $filter = $resourceType::new()
+            $filter.Group = 'Missing'
+
+            $settings = $resourceType::Export($filter)
+
+            $settings.GetType() | Should -Be $resourceType.MakeArrayType()
+            $settings.Length | Should -Be 0
+        }
+    }
 }

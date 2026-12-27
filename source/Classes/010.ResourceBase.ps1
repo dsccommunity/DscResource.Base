@@ -62,6 +62,120 @@ class ResourceBase
         $this.localizedData = Get-LocalizedDataRecursive @getLocalizedDataRecursiveParameters
     }
 
+    <#
+        Resources that support export override this method and expose static
+        Export() methods on the concrete class. A null filter selects all
+        instances. Return an empty array for no matches and throw on failure.
+    #>
+    hidden [ResourceBase[]] ExportInstances([ResourceBase] $filteringInstance)
+    {
+        throw ($this.localizedData.ExportInstancesMethodNotImplemented -f $this.GetType().Name)
+    }
+
+    <#
+        Build a fresh instance from explicitly selected DSC properties.
+        Supply the keys and mandatory settings of each existing object.
+        Never copy the filter. The caller must also omit sensitive strings
+        and check any embedded objects before passing them to this method.
+    #>
+    hidden [ResourceBase] NewExportInstance([System.Collections.Hashtable] $properties)
+    {
+        $resourceType = $this.GetType()
+        $instance = [System.Activator]::CreateInstance($resourceType)
+        $exportable = @{}
+        $missingProperties = [System.Collections.Generic.List[System.String]]::new()
+
+        foreach ($property in $resourceType.GetProperties())
+        {
+            $attribute = [System.Attribute]::GetCustomAttribute($property, [DscProperty])
+
+            if ($null -eq $attribute)
+            {
+                continue
+            }
+
+            # Check the declared type even when a collection is empty.
+            $propertyType = $property.PropertyType
+            $types = @($propertyType, $propertyType.GetElementType()) + $propertyType.GetGenericArguments()
+
+            if ($types -contains [PSCredential] -or $types -contains [SecureString])
+            {
+                if ($attribute.Key -or $attribute.Mandatory)
+                {
+                    # The export cannot supply a required secret.
+                    $missingProperties.Add($property.Name)
+                }
+                elseif ($null -ne $instance.($property.Name))
+                {
+                    $instance.($property.Name) = $null
+                }
+
+                continue
+            }
+
+            $exportable[$property.Name] = $attribute
+        }
+
+        foreach ($entry in $properties.GetEnumerator())
+        {
+            if (-not $exportable.ContainsKey($entry.Key))
+            {
+                throw ($this.localizedData.InvalidExportProperty -f $entry.Key, $resourceType.Name)
+            }
+
+            # Check values before PowerShell can convert them to the destination type.
+            $this.AssertExportValue($entry.Key, $entry.Value)
+            $instance.($entry.Key) = $entry.Value
+        }
+
+        foreach ($name in $exportable.Keys)
+        {
+            $attribute = $exportable[$name]
+
+            if ($name -eq 'Ensure' -and -not $properties.ContainsKey($name))
+            {
+                $instance.Ensure = 'Present'
+            }
+            elseif (($attribute.Key -or $attribute.Mandatory) -and $null -eq $properties[$name])
+            {
+                $missingProperties.Add($name)
+            }
+
+            # Check constructor defaults and the values after type conversion.
+            $this.AssertExportValue($name, $instance.$name)
+        }
+
+        if ($missingProperties.Count -gt 0)
+        {
+            $missingProperties.Sort([System.StringComparer]::OrdinalIgnoreCase)
+            $message = $this.localizedData.New_ExportInstance_MissingProperty -f
+                ($missingProperties -join ', '), $resourceType.Name
+            New-InvalidDataException -ErrorId 'RB0016' -Message $message
+        }
+
+        return $instance
+    }
+
+    hidden [void] AssertExportValue([System.String] $name, [System.Object] $value)
+    {
+        $items = $value
+
+        if ($value -is [System.Collections.IDictionary])
+        {
+            # Access the dictionary members even if the input has a key named Keys or Values.
+            $items = @($value.psbase.Keys) + @($value.psbase.Values)
+        }
+
+        foreach ($item in $items)
+        {
+            if ($item -is [PSCredential] -or $item -is [SecureString])
+            {
+                $message = $this.localizedData.SensitiveExportValue -f $name, $this.GetType().Name
+                New-InvalidDataException -ErrorId 'RB0015' -Message $message
+            }
+        }
+    }
+
     [ResourceBase] Get()
     {
         $this.SetCachedKeyProperties()

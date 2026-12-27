@@ -110,6 +110,8 @@ DscTest:
       Filter:
         ExcludeTag:
           - "Common Tests - New Error-Level Script Analyzer Rules"
+          # Permit the documented PSSA false-positive suppressions in source files.
+          - "AllowSuppressMessageAttribute"
       Output:
         Verbosity: Detailed
         CIFormat: Auto
