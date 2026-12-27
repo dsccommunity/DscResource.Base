@@ -34,6 +34,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Simplify the `ResourceBase` tests for `Assert()` and `Normalize()`. Verify
   that each passes the cached desired state to its property method exactly once
   ([issue #36](https://github.com/dsccommunity/DscResource.Base/issues/36)).
+- Link to the _DscResource.Common_ source in `CONTRIBUTING.md` so contributors
+  can find shared commands on GitHub without building the module locally
+  ([issue #46](https://github.com/dsccommunity/DscResource.Base/issues/46)).
 
 ## [2.0.0] - 2025-12-28
 

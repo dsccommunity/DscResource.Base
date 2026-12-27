@@ -8,6 +8,12 @@ to use, and we would love to have contributions from the community.
 
 Please check out common DSC Community [contributing guidelines](https://dsccommunity.org/guidelines/contributing).
 
+This project also uses shared commands from the [_DscResource.Common_][common]
+module, such as `Get-DscProperty` and `Compare-DscParameterState`.
+
+[common]:
+  https://github.com/dsccommunity/DscResource.Common/tree/main/source/Public
+
 ## Documentation with Markdown
 
 The following table is a guideline on when to use markdown code in parameter
