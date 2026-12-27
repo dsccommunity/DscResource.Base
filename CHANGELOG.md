@@ -44,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     running unit tests, coverage or HQRM checks in a fresh process
     ([issue #52](https://github.com/dsccommunity/DscResource.Base/issues/52)).
 
+### Fixed
+
+- `Get-LocalizedDataRecursive`
+  - Raise `DRB0002` when a derived resource omits its localization directory
+    or passes an empty path ([#17](https://github.com/dsccommunity/DscResource.Base/issues/17)).
+
 ## [2.0.0] - 2025-12-28
 
 ### Changed
