@@ -15,9 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     If omitted, `Ensure` defaults to `Present` even with a different enum.
 - Wiki
   - Show how to register a resource and export it with PowerShell or
-    `dsc`. Explain which properties to pass to `NewExportInstance()`,
-    how to keep secrets out of the results, how to export a mandatory
-    credential as `null` and how to reject unsupported filters.
+    `dsc`. Explain how the PowerShell adapter calls the static `Export()`
+    methods, which properties to pass to `NewExportInstance()` and how to
+    reject unsupported filters. Show how to list backup jobs with a
+    service login and export both mandatory credentials as `null`.
 
 ### Changed
 

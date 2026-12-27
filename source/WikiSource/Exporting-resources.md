@@ -44,12 +44,38 @@ consider how users will apply the configuration.
 `ExcludeDscProperties` controls comparisons and can include keys. It cannot
 tell you which properties to export.
 
+## How DSC calls your resource
+
+When you supply properties to `dsc resource export`, the
+`Microsoft.Adapter/PowerShell` adapter creates an instance of your
+resource class and sets those properties on it. This instance is the
+**filter**. In the examples below, we call it `$resource`.
+
+The adapter calls `Get()`, `Test()` and `Set()` on an instance.
+`Export()` is a **static method**. The adapter calls it on the class
+and passes the instance as an argument if you supplied properties.
+
+| Operation | Equivalent PowerShell call |
+| --- | --- |
+| Get | `$resource.Get()` |
+| Test | `$resource.Test()` |
+| Set | `$resource.Set()` |
+| Export with properties | `[ExampleSetting]::Export($resource)` |
+| Export without properties | `[ExampleSetting]::Export()` |
+
+Your resource decides how to use each property. For example,
+**Credential** lets you connect to a service. **Name** limits the
+results to objects with that name.
+
 ## Implement both calls
 
-Declare both static `Export()` methods on your resource class. Use the
-resource type for the filter and the array of results. Both methods call
-`ExportInstances()`. Override this method to find the matching objects.
-Use the parameter and return types shown in the example below.
+Declare both static `Export()` methods on your resource class. Override
+`ExportInstances()` to find the matching objects. Use the parameter and
+return types shown in the example below.
+
+- In `Export()`, pass `$null` to `ExportInstances()` to list all objects.
+- In `Export($resource)`, pass `$resource` to `ExportInstances()`.
+  Return the objects that match all the filter keys the caller supplied.
 
 Your resource inherits `NewExportInstance()` from `ResourceBase`. In
 `ExportInstances()`, call `$this.NewExportInstance()` once for each
@@ -57,18 +83,8 @@ matching object. Pass a hashtable with the property names and values
 you want to export. Each call returns a new instance of your resource
 class.
 
-<!-- markdownlint-disable MD013 -->
-
-| Call | What to return |
-| --- | --- |
-| `Export()` | All instances. Pass `$null` to `ExportInstances()`. |
-| `Export($filter)` | Instances that match all supplied filter keys. |
-
-<!-- markdownlint-enable MD013 -->
-
-Use the filter to narrow the search and connect to the target. Read the
-actual settings from the target. If you cannot apply a requested filter,
-stop with an error before you return any instances.
+Read the current settings from the target. If you cannot apply a
+requested filter, stop with an error before you return any instances.
 
 Document which properties callers can filter on. Leave optional filter keys
 unset by default. A default value can make an omitted key look like a filter.
@@ -261,15 +277,15 @@ using module ExampleSetting
 
 [ExampleSetting]::Export()
 
-$filter = [ExampleSetting]::new()
-$filter.Name = 'Retries'
-[ExampleSetting]::Export($filter)
+$resource = [ExampleSetting]::new()
+$resource.Name = 'Retries'
+[ExampleSetting]::Export($resource)
 
-$filter.Group = 'Web'
-[ExampleSetting]::Export($filter)
+$resource.Group = 'Web'
+[ExampleSetting]::Export($resource)
 
-$filter.Name = 'Missing'
-[ExampleSetting]::Export($filter).Length
+$resource.Name = 'Missing'
+[ExampleSetting]::Export($resource).Length
 ```
 
 The first call returns three settings. The second returns both retry counts.
@@ -286,8 +302,11 @@ dsc resource export -r ExampleSetting/ExampleSetting
 dsc resource export -r ExampleSetting/ExampleSetting -i '{"name":"Retries"}'
 ```
 
-The first configuration contains all three settings. The second contains
-only the two `Retries` settings.
+The first command supplies no properties. The adapter calls
+`[ExampleSetting]::Export()` and returns all three settings. The second
+command sets **Name** to `Retries` on a resource instance. The adapter
+passes that instance to `[ExampleSetting]::Export($resource)`, which
+returns the two matching settings.
 
 When you adapt this example, replace the in-memory data with a read from
 your target. Test both calls, a partial filter, an empty result and a failed
@@ -296,33 +315,109 @@ the credential and login properties empty.
 
 ## Export a required property as null
 
-Suppose a backup job requires a credential to run. You can list the job
-and its destination without reading the password. To export the job with
-an empty credential, keep **RunAsCredential** mandatory and add
-`[AllowNull()]`. The property must appear in the exported JSON, but its
-value can be `null`.
+Suppose your resource, `ExampleBackupJob`, needs two credentials.
+
+- **Credential** lets the resource connect to the backup service.
+  The resource needs this account to create a job and to check and
+  enforce its settings.
+- **JobCredential** specifies the account the backup service uses to
+  run the job.
+
+Use **Name** as the key to identify each job. Declare **Destination**
+and both credentials as mandatory. Add `[AllowNull()]` to each credential
+so the exported configuration can include it with the value `null`.
 
 ```powershell
+[DscProperty(Key)]
+[System.String] $Name
+
+[DscProperty(Mandatory)]
+[System.String] $Destination
+
 [DscProperty(Mandatory)]
 [AllowNull()]
-[PSCredential] $RunAsCredential
+[PSCredential] $Credential
+
+[DscProperty(Mandatory)]
+[AllowNull()]
+[PSCredential] $JobCredential
 ```
 
-If the backup service requires a login, use the connection credential
-from `Export($filter)` to list the jobs. For each job, pass only **Name**
-and **Destination** to `NewExportInstance()`. Leave **RunAsCredential**
-out of the hashtable. Even `RunAsCredential = $null` stops the export
-with error `RB0014`.
+### Use the service login to list jobs
+
+**Credential** selects the account that connects to the backup service.
+**Name** selects the job to export. The service can list jobs without
+**JobCredential**.
+
+> [!IMPORTANT]
+> If the service requires an explicit login, pass a resource instance
+> to `Export()` even when you want to export **all jobs**. Set only
+> **Credential** and leave **Name** unset. Calling
+> `[ExampleBackupJob]::Export()` supplies no credential.
 
 ```powershell
-$this.NewExportInstance(@{
-    Name        = $job.Name
-    Destination = $job.Destination
-})
+$resource = [ExampleBackupJob]::new()
+$resource.Credential = Get-Credential
+[ExampleBackupJob]::Export($resource)
 ```
 
-The new instance has **RunAsCredential** set to `$null`, even if your
-class defines a default credential. For a job named `Nightly`, the
+To export only the `Nightly` job, set **Name** on the same instance.
+
+```powershell
+$resource.Name = 'Nightly'
+[ExampleBackupJob]::Export($resource)
+```
+
+In `ExportInstances()`, the parameter `$filteringInstance` receives
+the instance the caller passed as `$resource`. If the caller uses
+`Export()` without an argument, `$filteringInstance` is `$null`.
+
+After you validate the filter, use this code to read the jobs. Replace
+`Get-BackupJob` with the command for your service. This example assumes
+the command uses the current account if the caller omits **Credential**.
+
+```powershell
+$readParameters = @{
+    ErrorAction = 'Stop'
+}
+
+if ($null -ne $filteringInstance)
+{
+    if ($null -ne $filteringInstance.Credential)
+    {
+        $readParameters.Credential = $filteringInstance.Credential
+    }
+
+    if ($null -ne $filteringInstance.Name)
+    {
+        $readParameters.Name = $filteringInstance.Name
+    }
+}
+
+$jobs = Get-BackupJob @readParameters
+$instances = foreach ($job in $jobs)
+{
+    $this.NewExportInstance(@{
+        Name        = $job.Name
+        Destination = $job.Destination
+    })
+}
+
+return @($instances)
+```
+
+If your service requires an explicit login, check for a usable
+credential before you call `Get-BackupJob`. Stop with an error if the
+caller did not supply one.
+
+### Check the exported job
+
+Pass only **Name** and **Destination** to `NewExportInstance()`. Leave
+both **Credential** and **JobCredential** out of the hashtable. Even
+`JobCredential = $null` stops the export with error `RB0014`.
+
+Both credentials are `$null` on the new instance, even if your class
+defines default credentials. For a job named `Nightly`, the
 _Microsoft DSC_ `3.4.0-preview.6` development build returned these
 values in the `properties` section of the exported JSON.
 
@@ -330,15 +425,24 @@ values in the `properties` section of the exported JSON.
 {
   "name": "Nightly",
   "destination": "Archive",
-  "runAsCredential": null
+  "credential": null,
+  "jobCredential": null
 }
 ```
 
-In the configuration, `[DscProperty(Mandatory)]` requires the property
-to be present. `[AllowNull()]` permits `null` as its value. The same
-development build checked both the exported JSON and the configuration
-input against these rules. Earlier versions did not enforce all these
-checks.
+Both credential properties must be present in the configuration.
+`[AllowNull()]` permits `null` as the value of each credential.
+The same development build checked both the exported JSON and the
+configuration input against these rules. Earlier versions did not
+enforce all these checks.
+
+### Before you apply the exported configuration
+
+Supply both credentials before you apply the configuration. In your
+resource, validate **Credential** before you check, create or change
+a job. Validate **JobCredential** before you create the job or change
+the account that runs it. If a required credential is missing, stop
+before you make any changes.
 
 ## Choose how to declare a credential
 
