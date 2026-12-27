@@ -37,28 +37,25 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Export' -Skip:($
 
             $document.resources.Count | Should-Be 3
 
-            foreach ($entry in $document.resources)
-            {
-                $entry.type | Should-Be $resourceType
-                $properties = $entry.properties
+            $document.resources | Should-All {
+                $_.type | Should-Be $resourceType
+                $properties = $_.properties
 
-                foreach ($name in @('RunAsCredential', 'Token', 'Accounts'))
-                {
-                    $properties.PSObject.Properties[$name] | Should-NotBeNull -Because "$name is mandatory"
-                    Should-BeNull -Actual $properties.$name -Because "$name must export as null"
-                }
+                $properties.PSObject.Properties.Name |
+                    Should-ContainCollection -Expected @('RunAsCredential', 'Token', 'Accounts') -IgnoreOrder
+
+                Should-BeNull -Actual $properties.RunAsCredential
+                Should-BeNull -Actual $properties.Token
+                Should-BeNull -Actual $properties.Accounts
 
                 # Some adapter versions omit optional properties with null values.
                 Should-BeNull -Actual $properties.Credential
             }
 
             $settings = $document.resources.properties
-            $retries = $settings | Where-Object -Property Name -EQ 'Retries' -ErrorAction 'Stop'
-            ($retries | Where-Object -Property Group -EQ 'Mail' -ErrorAction 'Stop').Value | Should-Be 3
-            ($retries | Where-Object -Property Group -EQ 'Web' -ErrorAction 'Stop').Value | Should-Be 0
-            $timeout = $settings | Where-Object -Property Name -EQ 'Timeout' -ErrorAction 'Stop'
-            $timeout.Group | Should-Be 'Web'
-            $timeout.Value | Should-Be 30
+            $settings | Should-Any { $_.Group -eq 'Mail' -and $_.Name -eq 'Retries' -and $_.Value -eq 3 }
+            $settings | Should-Any { $_.Group -eq 'Web' -and $_.Name -eq 'Retries' -and $_.Value -eq 0 }
+            $settings | Should-Any { $_.Group -eq 'Web' -and $_.Name -eq 'Timeout' -and $_.Value -eq 30 }
         }
     }
 
@@ -99,25 +96,24 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Export' -Skip:($
 
             $document.resources.Count | Should-Be 2
 
-            foreach ($entry in $document.resources)
-            {
-                $entry.type | Should-Be $resourceType
-                $properties = $entry.properties
+            $document.resources | Should-All {
+                $_.type | Should-Be $resourceType
+                $properties = $_.properties
 
-                foreach ($name in @('RunAsCredential', 'Token', 'Accounts'))
-                {
-                    $properties.PSObject.Properties[$name] | Should-NotBeNull -Because "$name is mandatory"
-                    Should-BeNull -Actual $properties.$name -Because "$name must export as null"
-                }
+                $properties.PSObject.Properties.Name |
+                    Should-ContainCollection -Expected @('RunAsCredential', 'Token', 'Accounts') -IgnoreOrder
+
+                Should-BeNull -Actual $properties.RunAsCredential
+                Should-BeNull -Actual $properties.Token
+                Should-BeNull -Actual $properties.Accounts
 
                 # Some adapter versions omit optional properties with null values.
                 Should-BeNull -Actual $properties.Credential
             }
 
             $settings = $document.resources.properties
-            $retries = $settings | Where-Object -Property Name -EQ 'Retries' -ErrorAction 'Stop'
-            ($retries | Where-Object -Property Group -EQ 'Mail' -ErrorAction 'Stop').Value | Should-Be 3
-            ($retries | Where-Object -Property Group -EQ 'Web' -ErrorAction 'Stop').Value | Should-Be 0
+            $settings | Should-Any { $_.Group -eq 'Mail' -and $_.Name -eq 'Retries' -and $_.Value -eq 3 }
+            $settings | Should-Any { $_.Group -eq 'Web' -and $_.Name -eq 'Retries' -and $_.Value -eq 0 }
         }
     }
 }

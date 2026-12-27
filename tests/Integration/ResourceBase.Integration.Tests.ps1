@@ -56,15 +56,14 @@ Describe 'ResourceBase' {
             $settings = $resourceType::Export($filter)
 
             $settings | Should-BeCollection -Count 2
-            ($settings | Where-Object -Property Group -EQ 'Mail').Value | Should-Be -Expected 3
-            ($settings | Where-Object -Property Group -EQ 'Web').Value | Should-Be -Expected 0
+            $settings | Should-Any { $_.Group -eq 'Mail' -and $_.Name -eq 'Retries' -and $_.Value -eq 3 }
+            $settings | Should-Any { $_.Group -eq 'Web' -and $_.Name -eq 'Retries' -and $_.Value -eq 0 }
 
-            foreach ($setting in $settings)
-            {
-                Should-BeNull -Actual $setting.Credential
-                Should-BeNull -Actual $setting.RunAsCredential
-                Should-BeNull -Actual $setting.Token
-                Should-BeNull -Actual $setting.Accounts
+            $settings | Should-All {
+                Should-BeNull -Actual $_.Credential
+                Should-BeNull -Actual $_.RunAsCredential
+                Should-BeNull -Actual $_.Token
+                Should-BeNull -Actual $_.Accounts
             }
 
             $filter.Credential.UserName | Should-BeString -CaseSensitive -Expected $mockUserName
