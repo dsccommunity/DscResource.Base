@@ -341,7 +341,16 @@ so the exported configuration can include it with the value `null`.
 [DscProperty(Mandatory)]
 [AllowNull()]
 [PSCredential] $JobCredential
+
+ExampleBackupJob() : base($PSScriptRoot)
+{
+    $this.ExcludeDscProperties = @('Credential', 'JobCredential')
+}
 ```
+
+Exclude both credentials from the comparison because the service does not
+return them. Otherwise, `Test()` always returns `$false` when the user
+supplies them.
 
 ### Use the service login to list jobs
 
