@@ -12,11 +12,11 @@ and `Set()` behavior.
 
 ## Decide what to return
 
-Each result describes one existing object. Include the keys that identify it
-and its current settings. Keep values such as `$false` and `0`. Use the filter
-to narrow the search and connect to the target. Read the actual settings
-from the target. If you cannot apply a requested filter, stop with an error
-before you return any instances.
+_Microsoft DSC_ expects an exported configuration to be usable. Each
+exported result describes one existing object. Include the current values
+of all key and mandatory properties for that object. As the resource
+author, you decide which optional properties to include in the exported
+object to be usable. Keep values such as `$false` and `0`.
 
 > [!IMPORTANT]
 > Never export credentials, passwords, authentication usernames, tokens or
@@ -24,10 +24,24 @@ before you return any instances.
 > a list of safe properties. Never return the filter or copy every property
 > from `Get()`.
 
-A port used only to connect to the target stays out of the result. A port
-that the resource configures belongs in the result. The resource author
-knows which role a property plays. `ExcludeDscProperties` controls comparisons
-and can include keys, so it cannot tell you what to export.
+For example, a resource might use an optional port number to read an
+object from a service. To decide whether to export the port number,
+consider how users will apply the configuration.
+
+- To update the object in the same service, users might need the original
+  port number. Without it, the resource could connect to the wrong service.
+  For example for backup and restore, the resource might need to connect to
+  the same service to restore the object. In that case, include the original
+  port number in the exported object.
+- To create the same object in other services, users might need a different
+  port number for each service. In that case, it might be safe to omit the
+  original port number from the exported object.
+- If you are unsure whether users need the original port number, include
+  it in the export. Users can check the port number and change it if
+  necessary before they apply the configuration.
+
+`ExcludeDscProperties` controls comparisons and can include keys. It cannot
+tell you which properties to export.
 
 ## Implement both calls
 
@@ -44,6 +58,10 @@ and return types shown below.
 | `Export($filter)` | Instances that match all supplied filter keys. |
 
 <!-- markdownlint-enable MD013 -->
+
+Use the filter to narrow the search and connect to the target. Read the
+actual settings from the target. If you cannot apply a requested filter,
+stop with an error before you return any instances.
 
 Document which properties callers can filter on. Leave optional filter keys
 unset by default. A default value can make an omitted key look like a filter.
