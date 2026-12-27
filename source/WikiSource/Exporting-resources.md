@@ -453,6 +453,32 @@ a job. Validate **JobCredential** before you create the job or change
 the account that runs it. If a required credential is missing, stop
 before you make any changes.
 
+`ResourceBase` leaves null properties out of the hashtable it passes to
+`AssertProperties()`. Check for each credential by name.
+
+```powershell
+hidden [void] AssertProperties([System.Collections.Hashtable] $properties)
+{
+    if ([System.String]::IsNullOrEmpty($properties.Credential.UserName))
+    {
+        throw 'Supply Credential to connect to the backup service.'
+    }
+}
+
+hidden [void] Modify([System.Collections.Hashtable] $properties)
+{
+    if ([System.String]::IsNullOrEmpty($this.JobCredential.UserName))
+    {
+        throw 'Supply JobCredential before you create or change a job.'
+    }
+
+    # Create or change the job here.
+}
+```
+
+`Get()`, `Test()` and `Set()` all call `AssertProperties()`. `Export()`
+does not. `Test()` does not report a missing **JobCredential**.
+
 ## Choose how to declare a credential
 
 Leave `PSCredential` and `SecureString` properties out of the hashtable
