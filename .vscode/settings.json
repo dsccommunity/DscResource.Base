@@ -25,8 +25,11 @@
         "powershell"
     ],
     "cSpell.words": [
+        "DscResource",
         "Hashtable",
-        "notin"
+        "hqrmtest",
+        "notin",
+        "pwsh"
     ],
     "cSpell.ignorePaths": [
         ".git"
@@ -43,8 +46,27 @@
         "[tT]ests/[uU]nit/**/*.[tT]ests.[pP][sS]1",
         "[tT]ests/[uU]nit/*.[tT]ests.[pP][sS]1"
     ],
-    "pester.runTestsInNewProcess": false,
+    "pester.runTestsInNewProcess": true,
     "pester.pesterModulePath": "./output/RequiredModules/Pester",
     "powershell.pester.codeLens": true,
-    "pester.suppressCodeLensNotice": true
+    "pester.suppressCodeLensNotice": true,
+    "github.copilot.chat.codeGeneration.useInstructionFiles": true,
+    "terminal.integrated.defaultProfile.windows": "pwsh",
+    "terminal.integrated.profiles.windows": {
+        "pwsh": {
+            "path": "pwsh.exe"
+        }
+    },
+    "terminal.integrated.defaultProfile.linux": "pwsh",
+    "terminal.integrated.profiles.linux": {
+        "pwsh": {
+            "path": "pwsh"
+        }
+    },
+    "terminal.integrated.defaultProfile.osx": "pwsh",
+    "terminal.integrated.profiles.osx": {
+        "pwsh": {
+            "path": "pwsh"
+        }
+    }
 }

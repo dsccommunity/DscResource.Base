@@ -37,6 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Link to the _DscResource.Common_ source in `CONTRIBUTING.md` so contributors
   can find shared commands on GitHub without building the module locally
   ([issue #46](https://github.com/dsccommunity/DscResource.Base/issues/46)).
+- Use `pwsh` in _VS Code_ terminals and tasks. Run unit tests in a fresh
+  process and choose separate tasks for builds, coverage and HQRM checks
+  ([issue #52](https://github.com/dsccommunity/DscResource.Base/issues/52)).
 
 ## [2.0.0] - 2025-12-28
 
