@@ -25,6 +25,12 @@
         module directory.
 
     .EXAMPLE
+        Get-LocalizedDataRecursive -ClassName 'ResourceBase'
+
+        Loads the localized strings for ResourceBase from the DscResource.Base
+        module directory.
+
+    .EXAMPLE
         Get-LocalizedDataRecursive -ClassName $InputObject.GetType().FullName -BaseDirectory $PSScriptRoot
 
         Returns a hashtable containing all the localized strings for the current
