@@ -24,17 +24,532 @@ BeforeDiscovery {
 }
 
 Describe 'ResourceBase' {
-    Context 'When a resource supports export' {
+    BeforeAll {
+        $modulePath = "$PSScriptRoot/Fixtures/ExampleSetting/ExampleSetting.psm1"
+        $module = Import-Module -Name $modulePath -PassThru -ErrorAction 'Stop'
+        $resourceType = & $module { [ExampleSetting] }
+    }
+
+    AfterAll {
+        $module | Remove-Module -Force -ErrorAction 'Stop'
+    }
+
+    Context 'When managing a setting identified by group and name' {
+        BeforeEach {
+            $originalSettings = $resourceType::settings
+            $storedSettings = @{
+                Web  = @{
+                    Retries = @{
+                        Value   = 0
+                        Enabled = $true
+                        Hidden  = $true
+                    }
+                    Timeout = @{
+                        Value   = 30
+                        Enabled = $true
+                        Hidden  = $false
+                    }
+                }
+                Mail = @{
+                    Retries = @{
+                        Value   = 3
+                        Enabled = $false
+                        Hidden  = $false
+                    }
+                }
+            }
+
+            $resourceType::settings = $storedSettings
+            $resource = $resourceType::new()
+            $resource.Group = 'Web'
+            $resource.Name = 'Retries'
+            $resource.Enabled = $true
+        }
+
+        AfterEach {
+            $resourceType::settings = $originalSettings
+        }
+
+        Context 'When reading a setting with a different desired value' {
+            It 'Should return the current value and keys from Get() and preserve the desired value' {
+                $resource.Value = 5
+
+                $current = $resource.Get()
+
+                Should-HaveType -Actual $current -Expected $resourceType
+                $current.Group | Should-Be -Expected 'Web'
+                $current.Name | Should-Be -Expected 'Retries'
+                $current.Value | Should-Be -Expected 0
+                $current.Enabled | Should-BeTrue
+                $current.Hidden | Should-BeTrue
+                $current.Ensure.ToString() | Should-Be -Expected 'Present'
+                $current.Reasons | Should-BeCollection -Count 1
+                $current.Reasons[0].Code | Should-Be -Expected 'ExampleSetting:ExampleSetting:Value'
+                $current.Reasons[0].Phrase | Should-Be -Expected 'The property Value should be 5, but was 0'
+                $resource.Value | Should-Be -Expected 5
+            }
+        }
+
+        Context 'When the current value differs from the desired value' {
+            It 'Should return false from Test() without writing the setting' {
+                $resource.Value = 5
+
+                $resource.Test() | Should-BeFalse
+
+                $resource.WriteCount | Should-Be -Expected 0
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When the current value matches the desired value' {
+            It 'Should return true from Test() without writing the setting' {
+                $resource.Value = 0
+
+                $resource.Test() | Should-BeTrue
+
+                $resource.WriteCount | Should-Be -Expected 0
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When the caller supplies stale read-only properties' {
+            It 'Should report the actual metadata and ignore read-only differences' {
+                $resource.Value = 0
+                $resource.IsDefault = $false
+                $resource.DisplayName = 'Old name'
+                $resource.Reasons = @(
+                    @{
+                        Code   = 'ExampleSetting:ExampleSetting:Value'
+                        Phrase = 'Previous mismatch'
+                    }
+                )
+
+                $current = $resource.Get()
+
+                $current.IsDefault | Should-BeTrue
+                $current.DisplayName | Should-Be -Expected 'Web/Retries'
+                $current.Reasons.GetType().Name | Should-Be -Expected 'ExampleSettingReason[]'
+                $current.Reasons.Length | Should-Be -Expected 0
+                $resource.Test() | Should-BeTrue
+                $resource.Set()
+                $resource.WriteCount | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When both Boolean properties are explicitly false' {
+            It 'Should report both differences and apply false to the mandatory and optional properties' {
+                $resource.Value = 0
+                $resource.Enabled = $false
+                $resource.Hidden = $false
+
+                $current = $resource.Get()
+
+                $current.Reasons | Should-BeCollection -Count 2
+                $current.Reasons.Code | Should-ContainCollection -IgnoreOrder -Expected @(
+                    'ExampleSetting:ExampleSetting:Enabled'
+                    'ExampleSetting:ExampleSetting:Hidden'
+                )
+                $resource.Test() | Should-BeFalse
+
+                $resource.Set()
+
+                $storedSettings.Web.Retries.Enabled | Should-BeFalse
+                $storedSettings.Web.Retries.Hidden | Should-BeFalse
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
+                $resource.Test() | Should-BeTrue
+                $resource.Get().Reasons.Length | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When the resource returns both keys and explicitly reports Absent' {
+            It 'Should honor the reported state even though both keys suggest Present' {
+                $resource.Value = 0
+                $resource.Ensure = 'Absent'
+                $storedSettings.Web.Retries.Ensure = $resource.Ensure
+
+                $current = $resource.Get()
+
+                $current.Ensure.ToString() | Should-Be -Expected 'Absent'
+                $resource.Test() | Should-BeTrue
+                $resource.Set()
+                $resource.WriteCount | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When the resource provides its own reasons for a difference' {
+            It 'Should keep the supplied reason and still detect the value mismatch' {
+                $resource.Value = 5
+                $storedSettings.Web.Retries.Reasons = @(
+                    @{
+                        Code   = 'Web:Retries:Disabled'
+                        Phrase = 'The retry limit is zero.'
+                    }
+                )
+
+                $current = $resource.Get()
+
+                $current.Reasons | Should-BeCollection -Count 1
+                $current.Reasons[0].Code | Should-Be -Expected 'Web:Retries:Disabled'
+                $current.Reasons[0].Phrase | Should-Be -Expected 'The retry limit is zero.'
+                $resource.Test() | Should-BeFalse
+            }
+        }
+
+        Context 'When only the optional property differs' {
+            It 'Should pass only Hidden to Modify() and leave excluded credentials out of the change' {
+                $resource.Value = 0
+                $resource.Hidden = $false
+                $resource.Credential = [PSCredential]::Empty
+
+                $resource.Set()
+
+                $resource.ModifiedProperties | Should-BeCollection -Count 1
+                $resource.ModifiedProperties[0] | Should-Be -Expected 'Hidden'
+                $storedSettings.Web.Retries.Hidden | Should-BeFalse
+                $storedSettings.Web.Retries.Enabled | Should-BeTrue
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
+                $resource.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When zero and true replace a nonzero value and false' {
+            It 'Should apply only the two differences and keep the matching optional value' {
+                $resource.Group = 'Mail'
+                $resource.Value = 0
+                $resource.Enabled = $true
+                $resource.Hidden = $false
+
+                $resource.Set()
+
+                $resource.ModifiedProperties | Should-BeCollection -Count 2
+                $resource.ModifiedProperties | Should-ContainCollection -Expected @('Value', 'Enabled') -IgnoreOrder
+                $storedSettings.Mail.Retries.Value | Should-Be -Expected 0
+                $storedSettings.Mail.Retries.Enabled | Should-BeTrue
+                $storedSettings.Mail.Retries.Hidden | Should-BeFalse
+                $resource.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When another caller introduces drift after Test()' {
+            It 'Should read the setting again and repair the new difference' {
+                $resource.Value = 0
+                $resource.Test() | Should-BeTrue
+
+                $storedSettings.Web.Retries.Value = 3
+                $resource.Set()
+
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
+                $resource.WriteCount | Should-Be -Expected 1
+            }
+        }
+
+        Context 'When another caller applies the desired value after Test()' {
+            It 'Should skip the write even though the previous test detected a difference' {
+                $resource.Value = 7
+                $resource.Test() | Should-BeFalse
+                $storedSettings.Web.Retries.Value = 7
+                $resource.Set()
+
+                $resource.WriteCount | Should-Be -Expected 0
+                $resource.Test() | Should-BeTrue
+            }
+        }
+
+        BeforeDiscovery {
+            $creationCases = @(
+                @{
+                    TargetGroup   = 'web'
+                    ExpectedGroup = 'Web'
+                }
+                @{
+                    TargetGroup   = 'Worker'
+                    ExpectedGroup = 'Worker'
+                }
+            )
+        }
+
+        Context 'When the requested setting is missing' {
+            It 'Should create <TargetGroup>/Delay only once with the default Ensure' -ForEach $creationCases {
+                $resource.Group = $TargetGroup
+                $resource.Name = 'Delay'
+                $resource.Value = 10
+
+                $missing = $resource.Get()
+
+                $missing.Group | Should-BeString -CaseSensitive -Expected $ExpectedGroup
+                $missing.Name | Should-BeString -CaseSensitive -Expected 'Delay'
+                $missing.Ensure.ToString() | Should-Be -Expected 'Absent'
+                $missing.Reasons.Code | Should-ContainCollection -Expected 'ExampleSetting:ExampleSetting:Ensure'
+                $resource.Test() | Should-BeFalse
+
+                $resource.Set()
+
+                $storedSettings[$TargetGroup].Delay.Value | Should-Be -Expected 10
+                $created = $resource.Get()
+                $created.Ensure.ToString() | Should-Be -Expected 'Present'
+                $created.Value | Should-Be -Expected 10
+                $created.Enabled | Should-BeTrue
+                $created.Hidden | Should-BeFalse
+                $created.Reasons.Length | Should-Be -Expected 0
+                $resource.Test() | Should-BeTrue
+
+                $resource.Set()
+                $resource.WriteCount | Should-Be -Expected 1
+            }
+        }
+
+        Context 'When an existing setting should be absent' {
+            It 'Should report only the Ensure difference and remove the setting only once' {
+                $resource.Ensure = 'Absent'
+                $resource.Value = 5
+
+                $current = $resource.Get()
+
+                $current.Ensure.ToString() | Should-Be -Expected 'Present'
+                $current.Reasons | Should-BeCollection -Count 1
+                $current.Reasons[0].Code | Should-Be -Expected 'ExampleSetting:ExampleSetting:Ensure'
+                $resource.Test() | Should-BeFalse
+
+                $resource.Set()
+
+                $storedSettings.Web.ContainsKey('Retries') | Should-BeFalse
+                $resource.Get().Ensure.ToString() | Should-Be -Expected 'Absent'
+                $resource.Test() | Should-BeTrue
+
+                $resource.Set()
+                $resource.WriteCount | Should-Be -Expected 1
+            }
+        }
+
+        Context 'When applying the same desired value twice' {
+            It 'Should update only the targeted setting and skip the write on a second Set()' {
+                $resource.Value = 5
+
+                $resource.Set()
+
+                $resource.WriteCount | Should-Be -Expected 1
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 5
+                $storedSettings.Web.Retries.Enabled | Should-BeTrue
+                $storedSettings.Web.Retries.Hidden | Should-BeTrue
+                $storedSettings.Mail.Retries.Value | Should-Be -Expected 3
+                $storedSettings.Mail.Retries.Enabled | Should-BeFalse
+                $storedSettings.Mail.Retries.Hidden | Should-BeFalse
+                $storedSettings.Web.Timeout.Value | Should-Be -Expected 30
+                $storedSettings.Web.Timeout.Enabled | Should-BeTrue
+                $storedSettings.Web.Timeout.Hidden | Should-BeFalse
+                $resource.Get().Value | Should-Be -Expected 5
+                $resource.Test() | Should-BeTrue
+
+                $resource.Set()
+
+                $resource.WriteCount | Should-Be -Expected 1
+            }
+        }
+    }
+
+    Context 'When a profile has neither Ensure nor Reasons' {
         BeforeAll {
-            $modulePath = "$PSScriptRoot/Fixtures/ExampleSetting/ExampleSetting.psm1"
-            $module = Import-Module -Name $modulePath -PassThru -ErrorAction 'Stop'
-            $resourceType = & $module { [ExampleSetting] }
+            $profilePath = "$PSScriptRoot/Fixtures/ExampleProfile/ExampleProfile.psm1"
+            $profileModule = Import-Module -Name $profilePath -PassThru -ErrorAction 'Stop'
+            $profileType = & $profileModule { [ExampleProfile] }
         }
 
         AfterAll {
-            $module | Remove-Module -Force -ErrorAction 'Stop'
+            $profileModule | Remove-Module -Force -ErrorAction 'Stop'
         }
 
+        BeforeEach {
+            $storedProfile = @{
+                Label = 'Public'
+                Tags  = [System.String[]] @('Blue', 'Green')
+            }
+
+            $profile = $profileType::new()
+            $profile.Name = 'Web'
+            $profile.StoredProfile = $storedProfile
+        }
+
+        Context 'When the normalized label already matches' {
+            It 'Should return the stored label and skip the write without changing the input' {
+                $profile.Label = '  Public  '
+
+                $current = $profile.Get()
+
+                $current.Name | Should-Be -Expected 'Web'
+                $current.Label | Should-Be -Expected 'Public'
+                $profile.Test() | Should-BeTrue
+                $profile.Set()
+                $profile.WriteCount | Should-Be -Expected 0
+                $profile.Label | Should-Be -Expected '  Public  '
+            }
+        }
+
+        Context 'When a normalized label differs' {
+            It 'Should store the normalized value and leave the omitted properties alone' {
+                $profile.Label = '  Private  '
+
+                $profile.Set()
+
+                $storedProfile.Label | Should-Be -Expected 'Private'
+                $storedProfile.Tags | Should-ContainCollection -Expected @('Blue', 'Green')
+                $profile.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When an omitted label is later set to an empty string' {
+            It 'Should preserve the existing label until the caller explicitly clears it' {
+                $profile.Set()
+
+                $storedProfile.Label | Should-Be -Expected 'Public'
+                $profile.WriteCount | Should-Be -Expected 0
+
+                $profile.Label = ''
+                $profile.Set()
+
+                $storedProfile.Label | Should-BeString -Expected ''
+                $profile.WriteCount | Should-Be -Expected 1
+                $profile.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When a string array is reordered and then cleared' {
+            It 'Should ignore order but enforce an explicitly empty array' {
+                $profile.Tags = @('Green', 'Blue')
+
+                $profile.Test() | Should-BeTrue
+                $profile.Set()
+                $profile.WriteCount | Should-Be -Expected 0
+
+                $profile.Tags = @()
+                $profile.Test() | Should-BeFalse
+                $profile.Set()
+
+                Should-HaveType -Actual $storedProfile.Tags -Expected ([System.String[]])
+                $storedProfile.Tags.Length | Should-Be -Expected 0
+                $profile.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When an optional enum has no default' {
+            It 'Should ignore the unset enum and enforce an explicit member' {
+                $modeType = & $profileModule { [ExampleMode] }
+                $storedProfile.Mode = $modeType::Manual
+
+                $profile.Test() | Should-BeTrue
+                $profile.Set()
+                $profile.WriteCount | Should-Be -Expected 0
+                $storedProfile.Mode | Should-Be -Expected $modeType::Manual
+
+                $profile.Mode = 'Automatic'
+                $profile.Test() | Should-BeFalse
+                $profile.Set()
+
+                $storedProfile.Mode | Should-Be -Expected $modeType::Automatic
+                $profile.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When the primary endpoint and one replica have different ports' {
+            It 'Should compare embedded instances by value and return typed instances after Set()' {
+                $storedProfile.Primary = @{
+                    Name = 'Main'
+                    Port = 80
+                }
+                $storedProfile.Replicas = [System.Collections.Hashtable[]] @(
+                    @{
+                        Name = 'East'
+                        Port = 80
+                    }
+                    @{
+                        Name = 'West'
+                        Port = 443
+                    }
+                )
+                $profile.Primary = @{
+                    Name = 'Main'
+                    Port = 443
+                }
+                $profile.Replicas = @(
+                    @{
+                        Name = 'East'
+                        Port = 443
+                    }
+                    @{
+                        Name = 'West'
+                        Port = 443
+                    }
+                )
+
+                $profile.Test() | Should-BeFalse
+                $profile.Set()
+
+                $current = $profile.Get()
+                $endpointType = & $profileModule { [ExampleEndpoint] }
+                Should-HaveType -Actual $current.Primary -Expected $endpointType
+                Should-HaveType -Actual $current.Replicas -Expected $endpointType.MakeArrayType()
+                $current.Primary.Port | Should-Be -Expected 443
+                $current.Replicas | Should-BeCollection -Count 2
+                $current.Replicas | Should-Any { $_.Name -eq 'East' -and $_.Port -eq 443 }
+                $current.Replicas | Should-Any { $_.Name -eq 'West' -and $_.Port -eq 443 }
+                $profile.Test() | Should-BeTrue
+
+                $profile.Set()
+                $profile.WriteCount | Should-Be -Expected 1
+            }
+        }
+
+        BeforeDiscovery {
+            $operations = @(
+                @{ Operation = 'Get' }
+                @{ Operation = 'Test' }
+                @{ Operation = 'Set' }
+            )
+        }
+
+        Context 'When the profile name is blank' {
+            It 'Should stop <Operation>() before reading or writing' -ForEach $operations {
+                $profile.Name = ' '
+                $profile.Label = 'Private'
+
+                $failure = { $profile.$Operation() } | Should-Throw
+
+                $failure.Exception.GetBaseException() | Should-HaveType -Expected ([System.ArgumentException])
+                $profile.ReadCount | Should-Be -Expected 0
+                $profile.WriteCount | Should-Be -Expected 0
+                $storedProfile.Label | Should-Be -Expected 'Public'
+            }
+        }
+
+        Context 'When the profile store is unavailable' {
+            It 'Should propagate the read failure from <Operation>() and skip the write' -ForEach $operations {
+                $profile.StoredProfile = $null
+                $profile.Label = 'Private'
+
+                $failure = { $profile.$Operation() } | Should-Throw
+
+                $failure.Exception.GetBaseException() | Should-HaveType -Expected ([System.IO.IOException])
+                $profile.ReadCount | Should-Be -Expected 1
+                $profile.WriteCount | Should-Be -Expected 0
+            }
+        }
+
+        Context 'When the profile is locked against changes' {
+            It 'Should propagate the write failure from Set() and leave the profile unchanged' {
+                $storedProfile.Locked = $true
+                $profile.Label = 'Private'
+
+                $failure = { $profile.Set() } | Should-Throw
+
+                $failure.Exception.GetBaseException() | Should-HaveType -Expected ([System.UnauthorizedAccessException])
+                $profile.ReadCount | Should-Be -Expected 1
+                $profile.WriteCount | Should-Be -Expected 1
+                $storedProfile.Label | Should-Be -Expected 'Public'
+                $profile.Test() | Should-BeFalse
+            }
+        }
+    }
+
+    Context 'When a resource supports export' {
         It 'Should return all settings as instances of the concrete resource' {
             $settings = $resourceType::Export()
 
@@ -47,20 +562,34 @@ Describe 'ResourceBase' {
         It 'Should match one key across groups and read the actual value' {
             $filter = $resourceType::new()
             $filter.Name = 'Retries'
-            $filter.Credential = [PSCredential]::new('ExampleLogin', [SecureString]::new())
+            $mockUserName = [System.Guid]::NewGuid().ToString()
+            $mockPassword = [System.Guid]::NewGuid().ToString()
+            $mockSecureString = ConvertTo-SecureString -String $mockPassword -AsPlainText -Force -ErrorAction 'Stop'
+            $filter.Credential = [PSCredential]::new($mockUserName, $mockSecureString)
+            $filter.RunAsCredential = $filter.Credential
 
             $settings = $resourceType::Export($filter)
 
             $settings | Should-BeCollection -Count 2
-            ($settings | Where-Object -Property Group -EQ 'Mail').Value | Should-Be -Expected 3
-            ($settings | Where-Object -Property Group -EQ 'Web').Value | Should-Be -Expected 0
+            $settings | Should-Any { $_.Group -eq 'Mail' -and $_.Name -eq 'Retries' -and $_.Value -eq 3 }
+            $settings | Should-Any { $_.Group -eq 'Web' -and $_.Name -eq 'Retries' -and $_.Value -eq 0 }
 
-            foreach ($setting in $settings)
-            {
-                $setting.Credential | Should-BeNull
+            $settings | Should-All {
+                Should-BeNull -Actual $_.Credential
+                Should-BeNull -Actual $_.RunAsCredential
+                Should-BeNull -Actual $_.Token
+                Should-BeNull -Actual $_.Accounts
             }
 
-            ($filter.Credential.UserName -ceq 'ExampleLogin') | Should-BeTrue
+            $filter.Credential.UserName | Should-BeString -CaseSensitive -Expected $mockUserName
+            $filter.RunAsCredential.UserName | Should-BeString -CaseSensitive -Expected $mockUserName
+        }
+
+        It 'Should reject a name lookup across groups without a connection credential' {
+            $filter = $resourceType::new()
+            $filter.Name = 'Retries'
+
+            $null = { $resourceType::Export($filter) } | Should-Throw
         }
 
         It 'Should reject a Value filter even if the group matches' {
