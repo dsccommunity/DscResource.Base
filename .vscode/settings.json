@@ -40,6 +40,7 @@
         "files.trimTrailingWhitespace": true,
         "files.encoding": "utf8"
     },
+    "powershell.debugging.createTemporaryIntegratedConsole": true,
     "powershell.pester.useLegacyCodeLens": false,
     "pester.testFilePath": [
         "[tT]ests/[qQ][aA]/*.[tT]ests.[pP][sS]1",

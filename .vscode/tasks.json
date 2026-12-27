@@ -10,7 +10,7 @@
         "options": {
             "shell": {
                 "executable": "pwsh.exe",
-                "args": ["-NoProfile", "-Command"]
+                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
             }
         }
     },
@@ -24,6 +24,7 @@
         {
             "label": "noop",
             "type": "shell",
+            "detail": "Check that the build environment initializes.",
             "command": "./build.ps1 -Tasks noop"
         },
         {
@@ -38,7 +39,8 @@
         {
             "label": "test",
             "type": "shell",
-            "detail": "Run all unit tests in a fresh pwsh session. Rebuild first after changing classes.",
+            "dependsOn": "build",
+            "detail": "Build the module and run all unit tests in a fresh pwsh session.",
             "command": "$ErrorActionPreference = 'Stop'; ./build.ps1 -Tasks noop; Invoke-Pester -Path './tests/Unit' -Output Detailed; exit $LASTEXITCODE",
             "group": {
                 "kind": "test",
@@ -48,13 +50,16 @@
         {
             "label": "test-with-coverage",
             "type": "shell",
-            "detail": "Run all unit tests and write coverage to output/JaCoCo_coverage.xml.",
+            "dependsOn": "build",
+            "detail": "Build the module, run all unit tests and write coverage to output/JaCoCo_coverage.xml.",
             "command": "$ErrorActionPreference = 'Stop'; ./build.ps1 -Tasks noop; Invoke-Pester -Configuration @{ Run = @{ Path = './tests/Unit'; Exit = $true }; Output = @{ Verbosity = 'Detailed' }; CodeCoverage = @{ Enabled = $true; Path = './output/builtModule/DscResource.Base/*/DscResource.Base.psm1'; OutputPath = './output/JaCoCo_coverage.xml' } }",
             "group": "test"
         },
         {
             "label": "hqrmtest",
             "type": "shell",
+            "dependsOn": "build",
+            "detail": "Build the module and run the DSC Community quality checks.",
             "command": "./build.ps1 -AutoRestore -Tasks hqrmtest -CodeCoverageThreshold 0"
         }
     ]
