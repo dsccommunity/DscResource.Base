@@ -1,125 +1,66 @@
 {
     "version": "2.0.0",
-    "_runner": "terminal",
+    "options": {
+        "shell": {
+            "executable": "pwsh",
+            "args": ["-NoProfile", "-Command"]
+        }
+    },
     "windows": {
         "options": {
             "shell": {
-                "executable": "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
-                "args": [
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-Command"
-                ]
+                "executable": "pwsh.exe",
+                "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command"]
             }
         }
     },
-    "linux": {
-        "options": {
-            "shell": {
-                "executable": "/usr/bin/pwsh",
-                "args": [
-                    "-NoProfile",
-                    "-Command"
-                ]
-            }
-        }
+    "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
     },
-    "osx": {
-        "options": {
-            "shell": {
-                "executable": "/usr/local/bin/pwsh",
-                "args": [
-                    "-NoProfile",
-                    "-Command"
-                ]
-            }
-        }
-    },
+    "problemMatcher": "$pester",
     "tasks": [
+        {
+            "label": "noop",
+            "type": "shell",
+            "detail": "Check that the build environment initializes.",
+            "command": "./build.ps1 -Tasks noop"
+        },
         {
             "label": "build",
             "type": "shell",
-            "command": "&${cwd}/build.ps1",
-            "args": [],
-            "presentation": {
-                "echo": true,
-                "reveal": "always",
-                "focus": true,
-                "panel": "new",
-                "clear": false
-            },
-            "runOptions": {
-                "runOn": "default"
-            },
-            "problemMatcher": [
-                {
-                    "owner": "powershell",
-                    "fileLocation": [
-                        "absolute"
-                    ],
-                    "severity": "error",
-                    "pattern": [
-                        {
-                            "regexp": "^\\s*(\\[-\\]\\s*.*?)(\\d+)ms\\s*$",
-                            "message": 1
-                        },
-                        {
-                            "regexp": "(.*)",
-                            "code": 1
-                        },
-                        {
-                            "regexp": ""
-                        },
-                        {
-                            "regexp": "^.*,\\s*(.*):\\s*line\\s*(\\d+).*",
-                            "file": 1,
-                            "line": 2
-                        }
-                    ]
-                }
-            ]
+            "command": "./build.ps1 -AutoRestore -Tasks build",
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            }
         },
         {
             "label": "test",
             "type": "shell",
-            "command": "&${cwd}/build.ps1",
-            "args": ["-AutoRestore","-Tasks","test"],
-            "presentation": {
-                "echo": true,
-                "reveal": "always",
-                "focus": true,
-                "panel": "dedicated",
-                "showReuseMessage": true,
-                "clear": false
-            },
-            "problemMatcher": [
-                {
-                    "owner": "powershell",
-                    "fileLocation": [
-                        "absolute"
-                    ],
-                    "severity": "error",
-                    "pattern": [
-                        {
-                            "regexp": "^\\s*(\\[-\\]\\s*.*?)(\\d+)ms\\s*$",
-                            "message": 1
-                        },
-                        {
-                            "regexp": "(.*)",
-                            "code": 1
-                        },
-                        {
-                            "regexp": ""
-                        },
-                        {
-                            "regexp": "^.*,\\s*(.*):\\s*line\\s*(\\d+).*",
-                            "file": 1,
-                            "line": 2
-                        }
-                    ]
-                }
-            ]
+            "dependsOn": "build",
+            "detail": "Build the module and run all unit tests in an isolated PowerShell job.",
+            "command": "./build.ps1 -Tasks noop; if ((Invoke-PesterJob -Path './tests/Unit' -SkipCodeCoverage -PassThru -ErrorAction Stop).Result -ne 'Passed') { throw 'Unit tests failed.' }",
+            "group": {
+                "kind": "test",
+                "isDefault": true
+            }
+        },
+        {
+            "label": "test-with-coverage",
+            "type": "shell",
+            "dependsOn": "build",
+            "detail": "Build the module, run all unit tests in a job and write output/testResults/PesterJob_coverage.xml.",
+            "command": "./build.ps1 -Tasks noop; if ((Invoke-PesterJob -Path './tests/Unit' -PassThru -ErrorAction Stop).Result -ne 'Passed') { throw 'Unit tests failed.' }",
+            "group": "test"
+        },
+        {
+            "label": "hqrmtest",
+            "type": "shell",
+            "dependsOn": "build",
+            "detail": "Build the module and run the DSC Community quality checks.",
+            "command": "./build.ps1 -AutoRestore -Tasks hqrmtest -CodeCoverageThreshold 0"
         }
     ]
 }

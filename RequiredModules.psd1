@@ -35,6 +35,9 @@
     'DscResource.DocGenerator'     = 'latest'
     PlatyPS                        = 'latest'
 
+    # Run class tests in isolated jobs during development
+    'Viscalyx.Common'              = 'latest'
+
     # Analyzer rules
     'DscResource.AnalyzerRules'    = 'latest'
     'Indented.ScriptAnalyzerRules' = 'latest'
