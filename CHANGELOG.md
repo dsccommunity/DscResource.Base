@@ -26,9 +26,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   secure strings and their collections as `null` if the property declares
   `[AllowNull()]` and is not a key. Supply credentials before use
   ([issue #57](https://github.com/dsccommunity/DscResource.Base/issues/57)).
-- Update tests to use _Pester_ 6 syntax. Simplify the `ResourceBase` tests
-  for `Assert()` and `Normalize()` and verify that each passes the cached
-  desired state to its property method exactly once
+- Update tests to use _Pester_ 6 syntax.
+- Simplify the `ResourceBase` tests for `Assert()` and `Normalize()`. Verify
+  that each passes the cached desired state to its property method exactly once
   ([issue #36](https://github.com/dsccommunity/DscResource.Base/issues/36)).
 
 ## [2.0.0] - 2025-12-28
