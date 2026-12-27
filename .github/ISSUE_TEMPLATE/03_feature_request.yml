@@ -1,0 +1,28 @@
+name: Feature request
+description: Propose an improvement to ResourceBase in DscResource.Base.
+body:
+  - type: textarea
+    id: useCase
+    attributes:
+      label: Use case
+      description: |
+        What are you trying to do in your DSC resource? Describe any
+        limitations you encounter with `ResourceBase` today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposedBehavior
+    attributes:
+      label: Proposed ResourceBase behavior
+      description: |
+        How should `ResourceBase` behave? An example of how your resource
+        would use the change can help illustrate your proposal.
+    validations:
+      required: true
+  - type: textarea
+    id: benefit
+    attributes:
+      label: Benefit
+      description: Who would benefit from this change and how?
+    validations:
+      required: true

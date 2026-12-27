@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     tests with or without coverage in isolated jobs using `Invoke-PesterJob`
     from _Viscalyx.Common_ so class changes load on each run
     ([issue #52](https://github.com/dsccommunity/DscResource.Base/issues/52)).
+  - Separate `ResourceBase` bug reports from feature requests on _GitHub_
+    so contributors can propose changes without supplying logs or
+    reproduction steps
+    ([issue #51](https://github.com/dsccommunity/DscResource.Base/issues/51)).
 
 ### Fixed
 
