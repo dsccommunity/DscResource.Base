@@ -55,6 +55,7 @@ class ExampleSetting : ResourceBase
     [PSCredential[]] $Accounts = @([PSCredential]::Empty)
 
     hidden [System.Int32] $WriteCount
+    hidden [System.String[]] $ModifiedProperties
 
     hidden static [System.Collections.Hashtable] $settings = @{
         Web  = @{
@@ -116,10 +117,17 @@ class ExampleSetting : ResourceBase
     {
         $groupSettings = [ExampleSetting]::settings[$properties.Group]
 
-        if ($null -eq $groupSettings -or -not $groupSettings.ContainsKey($properties.Name))
+        if ($null -eq $groupSettings)
         {
-            # ResourceBase restores the keys and infers Absent for a missing setting.
             return @{}
+        }
+
+        if (-not $groupSettings.ContainsKey($properties.Name))
+        {
+            # Only the group exists. ResourceBase restores the missing key and infers Absent.
+            return @{
+                Group = $properties.Group
+            }
         }
 
         $current = $groupSettings[$properties.Name].Clone()
@@ -134,6 +142,7 @@ class ExampleSetting : ResourceBase
     hidden [void] Modify([System.Collections.Hashtable] $properties)
     {
         $this.WriteCount++
+        $this.ModifiedProperties = $properties.Keys
         $groupSettings = [ExampleSetting]::settings[$this.Group]
 
         if ($properties.Ensure -eq [Ensure]::Absent)
