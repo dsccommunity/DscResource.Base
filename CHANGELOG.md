@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     of results and reject unsupported filters. Show how to register a
     resource and export it with PowerShell or `dsc`.
 
+### Changed
+
+- Update tests to use _Pester_ 6 syntax.
+
 ## [2.0.0] - 2025-12-28
 
 ### Changed

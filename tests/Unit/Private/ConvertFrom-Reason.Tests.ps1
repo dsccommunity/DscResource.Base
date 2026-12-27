@@ -30,13 +30,15 @@ BeforeAll {
 
     $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
     $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
 }
 
 AfterAll {
     $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
     $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
 
     # Unload the module being tested so that it doesn't impact any other tests.
     Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
@@ -48,7 +50,7 @@ Describe 'ConvertFrom-Reason' -Tag 'Private' {
             InModuleScope -ScriptBlock {
                 $result = ConvertFrom-Reason -Reason @()
 
-                $result | Should -HaveCount 0
+                $result | Should-BeCollection -Count 0
             }
         }
     }
@@ -58,7 +60,7 @@ Describe 'ConvertFrom-Reason' -Tag 'Private' {
             InModuleScope -ScriptBlock {
                 $result = ConvertFrom-Reason -Reason $null
 
-                $result | Should -HaveCount 0
+                $result | Should-BeCollection -Count 0
             }
         }
     }
@@ -80,15 +82,15 @@ Describe 'ConvertFrom-Reason' -Tag 'Private' {
 
                 $result = ConvertFrom-Reason -Reason $mockReason
 
-                Should -ActualValue $result -HaveType [System.Collections.Hashtable[]]
+                Should-HaveType -Actual $result -Expected ([System.Collections.Hashtable[]])
 
-                $result | Should -HaveCount 2
+                $result | Should-BeCollection -Count 2
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty1'
-                $result.Phrase | Should -Contain 'The property MyResourceProperty1 should be "MyNewValue1", but was "MyValue1"'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty1'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty1 should be "MyNewValue1", but was "MyValue1"'
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty2'
-                $result.Phrase | Should -Contain 'The property MyResourceProperty2 should be ["MyNewValue2","MyNewValue3"], but was ["MyValue2","MyValue3"]'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty2'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty2 should be ["MyNewValue2","MyNewValue3"], but was ["MyValue2","MyValue3"]'
             }
         }
     }
@@ -110,15 +112,15 @@ Describe 'ConvertFrom-Reason' -Tag 'Private' {
 
                 $result = $mockReason | ConvertFrom-Reason
 
-                Should -ActualValue $result -HaveType [System.Collections.Hashtable[]]
+                Should-HaveType -Actual $result -Expected ([System.Collections.Hashtable[]])
 
-                $result | Should -HaveCount 2
+                $result | Should-BeCollection -Count 2
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty1'
-                $result.Phrase | Should -Contain 'The property MyResourceProperty1 should be "MyNewValue1", but was "MyValue1"'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty1'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty1 should be "MyNewValue1", but was "MyValue1"'
 
-                $result.Code | Should -Contain 'MyResource:MyResource:MyResourceProperty2'
-                $result.Phrase | Should -Contain 'The property MyResourceProperty2 should be ["MyNewValue2","MyNewValue3"], but was ["MyValue2","MyValue3"]'
+                $result.Code | Should-ContainCollection -Expected 'MyResource:MyResource:MyResourceProperty2'
+                $result.Phrase | Should-ContainCollection -Expected 'The property MyResourceProperty2 should be ["MyNewValue2","MyNewValue3"], but was ["MyValue2","MyValue3"]'
             }
         }
     }

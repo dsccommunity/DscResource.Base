@@ -30,13 +30,15 @@ BeforeAll {
 
     $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
     $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
 }
 
 AfterAll {
     $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
     $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
 
     # Unload the module being tested so that it doesn't impact any other tests.
     Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
@@ -49,10 +51,10 @@ Describe 'Get-ClassName' -Tag 'Private' {
                 InModuleScope -ScriptBlock {
                     $result = Get-ClassName -InputObject ([System.UInt32] 3)
 
-                    $result.GetType().FullName | Should -Be 'System.String[]'
+                    Should-HaveType -Actual $result -Expected ([System.String[]])
 
-                    $result | Should -HaveCount 1
-                    $result | Should -Contain 'System.UInt32'
+                    $result | Should-BeCollection -Count 1
+                    $result | Should-ContainCollection -Expected 'System.UInt32'
                 }
             }
         }
@@ -62,10 +64,10 @@ Describe 'Get-ClassName' -Tag 'Private' {
                 InModuleScope -ScriptBlock {
                     $result = ([System.UInt32] 3) | Get-ClassName
 
-                    $result.GetType().FullName | Should -Be 'System.String[]'
+                    Should-HaveType -Actual $result -Expected ([System.String[]])
 
-                    $result | Should -HaveCount 1
-                    $result | Should -Contain 'System.UInt32'
+                    $result | Should-BeCollection -Count 1
+                    $result | Should-ContainCollection -Expected 'System.UInt32'
                 }
             }
         }
@@ -77,14 +79,14 @@ Describe 'Get-ClassName' -Tag 'Private' {
                 InModuleScope -ScriptBlock {
                     $result = Get-ClassName -InputObject ([System.UInt32] 3) -Recurse
 
-                    $result.GetType().FullName | Should -Be 'System.String[]'
+                    Should-HaveType -Actual $result -Expected ([System.String[]])
 
-                    $result | Should -HaveCount 2
-                    $result | Should -Contain 'System.UInt32'
-                    $result | Should -Contain 'System.ValueType'
+                    $result | Should-BeCollection -Count 2
+                    $result | Should-ContainCollection -Expected 'System.UInt32'
+                    $result | Should-ContainCollection -Expected 'System.ValueType'
 
-                    $result[0] | Should -Be 'System.UInt32'
-                    $result[1] | Should -Be 'System.ValueType'
+                    $result[0] | Should-Be -Expected 'System.UInt32'
+                    $result[1] | Should-Be -Expected 'System.ValueType'
                 }
             }
         }
@@ -94,14 +96,14 @@ Describe 'Get-ClassName' -Tag 'Private' {
                 InModuleScope -ScriptBlock {
                     $result = ([System.UInt32] 3) | Get-ClassName -Recurse
 
-                    $result.GetType().FullName | Should -Be 'System.String[]'
+                    Should-HaveType -Actual $result -Expected ([System.String[]])
 
-                    $result | Should -HaveCount 2
-                    $result | Should -Contain 'System.UInt32'
-                    $result | Should -Contain 'System.ValueType'
+                    $result | Should-BeCollection -Count 2
+                    $result | Should-ContainCollection -Expected 'System.UInt32'
+                    $result | Should-ContainCollection -Expected 'System.ValueType'
 
-                    $result[0] | Should -Be 'System.UInt32'
-                    $result[1] | Should -Be 'System.ValueType'
+                    $result[0] | Should-Be -Expected 'System.UInt32'
+                    $result[1] | Should-Be -Expected 'System.ValueType'
                 }
             }
         }

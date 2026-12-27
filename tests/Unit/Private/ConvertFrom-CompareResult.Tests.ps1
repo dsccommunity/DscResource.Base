@@ -30,13 +30,15 @@ BeforeAll {
 
     $PSDefaultParameterValues['InModuleScope:ModuleName'] = $script:dscModuleName
     $PSDefaultParameterValues['Mock:ModuleName'] = $script:dscModuleName
-    $PSDefaultParameterValues['Should:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-Invoke:ModuleName'] = $script:dscModuleName
+    $PSDefaultParameterValues['Should-NotInvoke:ModuleName'] = $script:dscModuleName
 }
 
 AfterAll {
     $PSDefaultParameterValues.Remove('InModuleScope:ModuleName')
     $PSDefaultParameterValues.Remove('Mock:ModuleName')
-    $PSDefaultParameterValues.Remove('Should:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-Invoke:ModuleName')
+    $PSDefaultParameterValues.Remove('Should-NotInvoke:ModuleName')
 
     # Unload the module being tested so that it doesn't impact any other tests.
     Get-Module -Name $script:dscModuleName -All | Remove-Module -Force
@@ -61,14 +63,14 @@ Describe 'ConvertFrom-CompareResult' -Tag 'Private' {
 
                 $result = ConvertFrom-CompareResult -CompareResult $mockProperties
 
-                $result | Should -BeOfType [System.Collections.Hashtable]
+                Should-HaveType -Actual $result -Expected ([System.Collections.Hashtable])
 
-                $result.Keys | Should -HaveCount 2
-                $result.Keys | Should -Contain 'MyResourceProperty1'
-                $result.Keys | Should -Contain 'MyResourceProperty2'
+                $result.Keys | Should-BeCollection -Count 2
+                $result.Keys | Should-ContainCollection -Expected 'MyResourceProperty1'
+                $result.Keys | Should-ContainCollection -Expected 'MyResourceProperty2'
 
-                $result.MyResourceProperty1 | Should -Be 'MyNewValue1'
-                $result.MyResourceProperty2 | Should -Be 'MyNewValue2'
+                $result.MyResourceProperty1 | Should-Be -Expected 'MyNewValue1'
+                $result.MyResourceProperty2 | Should-Be -Expected 'MyNewValue2'
             }
         }
     }
@@ -91,14 +93,14 @@ Describe 'ConvertFrom-CompareResult' -Tag 'Private' {
 
                 $result = $mockProperties | ConvertFrom-CompareResult
 
-                $result | Should -BeOfType [System.Collections.Hashtable]
+                Should-HaveType -Actual $result -Expected ([System.Collections.Hashtable])
 
-                $result.Keys | Should -HaveCount 2
-                $result.Keys | Should -Contain 'MyResourceProperty1'
-                $result.Keys | Should -Contain 'MyResourceProperty2'
+                $result.Keys | Should-BeCollection -Count 2
+                $result.Keys | Should-ContainCollection -Expected 'MyResourceProperty1'
+                $result.Keys | Should-ContainCollection -Expected 'MyResourceProperty2'
 
-                $result.MyResourceProperty1 | Should -Be 'MyNewValue1'
-                $result.MyResourceProperty2 | Should -Be 'MyNewValue2'
+                $result.MyResourceProperty1 | Should-Be -Expected 'MyNewValue1'
+                $result.MyResourceProperty2 | Should-Be -Expected 'MyNewValue2'
             }
         }
     }
