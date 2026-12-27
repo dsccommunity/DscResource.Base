@@ -20,17 +20,18 @@
         An array of class names, normally provided by `Get-ClassName -Recurse`.
 
     .PARAMETER BaseDirectory
-        Specifies a base module path where it also searches for localization string
-        files.
+        Specifies the module directory containing localization files for derived
+        classes. Required for all classes except ResourceBase, which uses its own
+        module directory.
 
     .EXAMPLE
-        Get-LocalizedDataRecursive -ClassName $InputObject.GetType().FullName
+        Get-LocalizedDataRecursive -ClassName $InputObject.GetType().FullName -BaseDirectory $PSScriptRoot
 
         Returns a hashtable containing all the localized strings for the current
         instance.
 
     .EXAMPLE
-        Get-LocalizedDataRecursive -ClassName (Get-ClassName -InputObject $this -Recurse)
+        Get-LocalizedDataRecursive -ClassName (Get-ClassName -InputObject $this -Recurse) -BaseDirectory $PSScriptRoot
 
         Returns a hashtable containing all the localized strings for the current
         instance and any inherited (parent) classes.
@@ -80,7 +81,7 @@ function Get-LocalizedDataRecursive
                 # The class ResourceBase will always be in the same module as this command.
                 $path = $PSScriptRoot
             }
-            elseif ($null -ne $BaseDirectory)
+            elseif (-not [System.String]::IsNullOrEmpty($BaseDirectory))
             {
                 # Assuming derived class that is not part of this module.
                 $path = $BaseDirectory
