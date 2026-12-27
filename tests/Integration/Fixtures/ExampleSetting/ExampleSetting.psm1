@@ -124,9 +124,12 @@ class ExampleSetting : ResourceBase
 
         if (-not $groupSettings.ContainsKey($properties.Name))
         {
-            # Only the group exists. ResourceBase restores the missing key and infers Absent.
+            # Keep the stored spelling so the caller can distinguish the returned key from a restored key.
+            $storedGroup = [ExampleSetting]::settings.Keys |
+                Where-Object -FilterScript { $_ -eq $properties.Group } -ErrorAction 'Stop'
+
             return @{
-                Group = $properties.Group
+                Group = $storedGroup
             }
         }
 

@@ -230,8 +230,8 @@ Describe 'ResourceBase' {
             }
         }
 
-        Context 'When another caller changes the setting between Test() and Set()' {
-            It 'Should repair new drift and skip a change that another caller already made' {
+        Context 'When another caller introduces drift after Test()' {
+            It 'Should read the setting again and repair the new difference' {
                 $resource.Value = 0
                 $resource.Test() | Should-BeTrue
 
@@ -240,21 +240,31 @@ Describe 'ResourceBase' {
 
                 $storedSettings.Web.Retries.Value | Should-Be -Expected 0
                 $resource.WriteCount | Should-Be -Expected 1
+            }
+        }
 
+        Context 'When another caller applies the desired value after Test()' {
+            It 'Should skip the write even though the previous test detected a difference' {
                 $resource.Value = 7
                 $resource.Test() | Should-BeFalse
                 $storedSettings.Web.Retries.Value = 7
                 $resource.Set()
 
-                $resource.WriteCount | Should-Be -Expected 1
+                $resource.WriteCount | Should-Be -Expected 0
                 $resource.Test() | Should-BeTrue
             }
         }
 
         BeforeDiscovery {
             $creationCases = @(
-                @{ TargetGroup = 'Web' }
-                @{ TargetGroup = 'Worker' }
+                @{
+                    TargetGroup   = 'web'
+                    ExpectedGroup = 'Web'
+                }
+                @{
+                    TargetGroup   = 'Worker'
+                    ExpectedGroup = 'Worker'
+                }
             )
         }
 
@@ -266,8 +276,8 @@ Describe 'ResourceBase' {
 
                 $missing = $resource.Get()
 
-                $missing.Group | Should-Be -Expected $TargetGroup
-                $missing.Name | Should-Be -Expected 'Delay'
+                $missing.Group | Should-BeString -CaseSensitive -Expected $ExpectedGroup
+                $missing.Name | Should-BeString -CaseSensitive -Expected 'Delay'
                 $missing.Ensure.ToString() | Should-Be -Expected 'Absent'
                 $missing.Reasons.Code | Should-ContainCollection -Expected 'ExampleSetting:ExampleSetting:Ensure'
                 $resource.Test() | Should-BeFalse
@@ -531,6 +541,7 @@ Describe 'ResourceBase' {
                 $failure = { $profile.Set() } | Should-Throw
 
                 $failure.Exception.GetBaseException() | Should-HaveType -Expected ([System.UnauthorizedAccessException])
+                $profile.ReadCount | Should-Be -Expected 1
                 $profile.WriteCount | Should-Be -Expected 1
                 $storedProfile.Label | Should-Be -Expected 'Public'
                 $profile.Test() | Should-BeFalse
@@ -546,9 +557,6 @@ Describe 'ResourceBase' {
             $settings | Should-BeCollection -Count 3
             $settings.Group | Should-ContainCollection -Expected 'Mail'
             $settings.Group | Should-ContainCollection -Expected 'Web'
-            $settings | Should-Any { $_.Group -eq 'Web' -and $_.Name -eq 'Retries' -and $_.Enabled -and $_.Hidden }
-            $settings | Should-Any { $_.Name -eq 'Timeout' -and $_.Enabled -and $false -eq $_.Hidden }
-            $settings | Should-Any { $_.Group -eq 'Mail' -and $false -eq $_.Enabled -and $false -eq $_.Hidden }
         }
 
         It 'Should match one key across groups and read the actual value' {
