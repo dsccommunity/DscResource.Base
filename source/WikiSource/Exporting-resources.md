@@ -263,7 +263,10 @@ these properties or pass `$null`, the export stops. The error message
 lists the properties that need a value.
 
 If your resource declares **Ensure** and you omit it from the hashtable,
-the exported instance has **Ensure** set to `Present`. Check the defaults
+the exported instance has **Ensure** set to `Present`. If it declares
+**_exist** instead, the exported instance has **_exist** set to `$true`.
+A filter instance also starts with the default value of **_exist**, so do
+not treat `$true` as a filter the caller supplied. Check the defaults
 that your constructor assigns to other properties. Use nullable types such as
 `[Nullable[System.Int32]]` and `[Nullable[System.Boolean]]` to distinguish
 a setting you did not read from a value of `0` or `$false`.

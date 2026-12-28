@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     keys and mandatory settings and reject credentials and secure strings
     in lists and dictionaries.
     If omitted, `Ensure` defaults to `Present` even with a different enum.
+  - Support the canonical _Microsoft DSC_ property `_exist`. `Get()` reports
+    whether the object exists, the same way as for `Ensure`, so `Test()` and
+    `Set()` can create or remove it. `NewExportInstance()` defaults `_exist`
+    to `$true` if omitted.
   - Add integration tests for `Get()`, `Test()` and `Set()`. Cover optional
     and read-only properties, embedded instances, `Ensure`, `Reasons`,
     repeated writes and failures during validation, reads and writes
@@ -23,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     methods, which properties to pass to `NewExportInstance()` and how to
     reject unsupported filters. Show how to list backup jobs with a
     service login and export both mandatory credentials as `null`.
+  - Show how to add `_exist` to a resource and why the resource class must
+    declare `SetHandlesExist()` before _Microsoft DSC_ can remove an object.
 
 ### Changed
 

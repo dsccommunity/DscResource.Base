@@ -549,6 +549,80 @@ Describe 'ResourceBase' {
         }
     }
 
+    Context 'When a resource declares _exist' {
+        BeforeAll {
+            $filePath = "$PSScriptRoot/Fixtures/ExampleFile/ExampleFile.psm1"
+            $fileModule = Import-Module -Name $filePath -PassThru -ErrorAction 'Stop'
+            $fileType = & $fileModule { [ExampleFile] }
+        }
+
+        AfterAll {
+            $fileModule | Remove-Module -Force -ErrorAction 'Stop'
+        }
+
+        BeforeEach {
+            $targetPath = Join-Path -Path $TestDrive -ChildPath 'Example.txt'
+            Remove-Item -Path $targetPath -ErrorAction 'Ignore'
+
+            $file = $fileType::new()
+            $file.Path = $targetPath
+        }
+
+        Context 'When the file is missing' {
+            It 'Should create the file with the default _exist' {
+                $file.Content = 'Hello'
+
+                $file.Get()._exist | Should-BeFalse
+                $file.Test() | Should-BeFalse
+
+                $file.Set()
+
+                Get-Content -Path $targetPath -Raw | Should-Be -Expected 'Hello'
+                $file.Get()._exist | Should-BeTrue
+                $file.Test() | Should-BeTrue
+            }
+
+            It 'Should already be in the desired state if _exist is false' {
+                $file._exist = $false
+
+                $file.Test() | Should-BeTrue
+                $file.Set()
+
+                Test-Path -Path $targetPath | Should-BeFalse
+            }
+        }
+
+        Context 'When the file exists' {
+            BeforeEach {
+                Set-Content -Path $targetPath -Value 'Hello' -NoNewline
+            }
+
+            It 'Should update only the content if _exist is true' {
+                $file.Content = 'Updated'
+
+                $file.Test() | Should-BeFalse
+                $file.Set()
+
+                Get-Content -Path $targetPath -Raw | Should-Be -Expected 'Updated'
+                $file.Test() | Should-BeTrue
+            }
+
+            It 'Should remove the file if _exist is false' {
+                $file._exist = $false
+                $file.Content = 'Ignored'
+
+                $file.Get()._exist | Should-BeTrue
+                $file.Test() | Should-BeFalse
+
+                $file.Set()
+
+                Test-Path -Path $targetPath | Should-BeFalse
+                $file.Get()._exist | Should-BeFalse
+                $file.Test() | Should-BeTrue
+            }
+        }
+    }
+
     Context 'When a resource supports export' {
         It 'Should return all settings as instances of the concrete resource' {
             $settings = $resourceType::Export()
