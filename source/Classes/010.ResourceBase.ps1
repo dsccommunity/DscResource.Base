@@ -140,6 +140,10 @@ class ResourceBase
             {
                 $instance.Ensure = 'Present'
             }
+            elseif ($name -eq '_exist' -and -not $properties.ContainsKey($name))
+            {
+                $instance._exist = $true
+            }
             elseif (($attribute.Key -or $attribute.Mandatory) -and $null -eq $properties[$name])
             {
                 $missingProperties.Add($name)
@@ -239,6 +243,17 @@ class ResourceBase
                 $dscResourceObject.Ensure = [Ensure]::Present
                 $getCurrentStateResult.Ensure = [Ensure]::Present
             }
+        }
+
+        if (($this | Test-DscProperty -Name '_exist') -and -not $getCurrentStateResult.ContainsKey('_exist'))
+        {
+            <#
+                Evaluate the canonical Microsoft DSC property _exist the same way
+                as Ensure. A key property that was added to the current state means
+                that the object did not exist.
+            #>
+            $dscResourceObject._exist = -not $keyPropertyAddedToCurrentState
+            $getCurrentStateResult._exist = -not $keyPropertyAddedToCurrentState
         }
 
         <#

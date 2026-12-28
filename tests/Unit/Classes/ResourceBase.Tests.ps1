@@ -655,6 +655,55 @@ class MockExportCollections : ResourceBase
         }
     }
 
+    Context 'When the resource declares _exist' {
+        BeforeAll {
+            # The default differs from the expected export value.
+            $mockExistClass = @'
+using module DscResource.Base
+
+class MockExistResource : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Name
+
+    [DscProperty()]
+    [System.Boolean] $_exist = $false
+}
+
+[MockExistResource]::new()
+'@
+
+            $mockExist = InModuleScope -ScriptBlock ([ScriptBlock]::Create($mockExistClass))
+        }
+
+        It 'Should report an existing instance by default' {
+            InModuleScope -Parameters @{
+                MockExist = $mockExist
+            } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockExist.NewExportInstance(@{
+                    Name = 'Current'
+                })
+
+                $mockResult._exist | Should-BeTrue
+            }
+        }
+
+        It 'Should preserve an explicit state' {
+            InModuleScope -Parameters @{
+                MockExist = $mockExist
+            } -ScriptBlock {
+                Set-StrictMode -Version 1.0
+                $mockResult = $mockExist.NewExportInstance(@{
+                    Name   = 'Current'
+                    _exist = $false
+                })
+
+                $mockResult._exist | Should-BeFalse
+            }
+        }
+    }
+
     Context 'When the resource uses a different numeric value for Present' {
         BeforeAll {
             $mockAlternateClass = @'
@@ -1619,6 +1668,84 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
                         $getResult.Reasons[0].Phrase | Should-Be -Expected 'The property Ensure should be "Absent", but was "Present"'
                     }
                 }
+            }
+        }
+    }
+
+    Context 'When the resource declares _exist' {
+        BeforeAll {
+            Mock -CommandName Get-ClassName -MockWith {
+                # Only return localized strings for this class name.
+                @('ResourceBase')
+            }
+
+            $inModuleScopeScriptBlock = @'
+using module DscResource.Base
+
+class MyMockResource : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    [DscProperty()]
+    [System.Boolean]
+    $_exist = $true
+
+    hidden [System.Collections.Hashtable] $MockCurrentState
+
+    [System.Collections.Hashtable] GetCurrentState([System.Collections.Hashtable] $properties)
+    {
+        return $this.MockCurrentState.Clone()
+    }
+}
+
+$script:mockResourceBaseInstance = [MyMockResource]::new()
+'@
+
+            InModuleScope -ScriptBlock ([Scriptblock]::Create($inModuleScopeScriptBlock))
+        }
+
+        BeforeDiscovery {
+            $existCases = @(
+                @{
+                    Description      = 'the current state includes the key'
+                    MockCurrentState  = @{ MyResourceKeyProperty1 = 'MyValue1' }
+                    ExpectedExist    = $true
+                }
+                @{
+                    Description      = 'the current state omits the key'
+                    MockCurrentState  = @{}
+                    ExpectedExist    = $false
+                }
+                @{
+                    Description      = 'GetCurrentState() returns false with the key'
+                    MockCurrentState  = @{ MyResourceKeyProperty1 = 'MyValue1'; _exist = $false }
+                    ExpectedExist    = $false
+                }
+                @{
+                    Description      = 'GetCurrentState() returns true without the key'
+                    MockCurrentState  = @{ _exist = $true }
+                    ExpectedExist    = $true
+                }
+            )
+        }
+
+        It 'Should return <ExpectedExist> when <Description>' -ForEach $existCases {
+            InModuleScope -Parameters $_ -ScriptBlock {
+                $mockResourceBaseInstance.MyResourceKeyProperty1 = 'MyValue1'
+                $mockResourceBaseInstance.MockCurrentState = $MockCurrentState
+
+                $mockResourceBaseInstance._exist = $true
+                $getResult = $mockResourceBaseInstance.Get()
+
+                $getResult.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                $getResult._exist | Should-Be -Expected $ExpectedExist
+                $mockResourceBaseInstance.Test() | Should-Be -Expected $ExpectedExist
+
+                $mockResourceBaseInstance._exist = $false
+                $mockResourceBaseInstance.Get()._exist | Should-Be -Expected $ExpectedExist
+                $mockResourceBaseInstance.Test() | Should-Be -Expected (-not $ExpectedExist)
             }
         }
     }

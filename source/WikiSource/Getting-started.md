@@ -106,6 +106,141 @@ e.g. `$Ensure = [Ensure]:Present`.
 $Ensure
 ```
 
+### _exist
+
+_Microsoft DSC_ uses the canonical property `_exist` to describe whether an
+object should exist. Use it instead of `Ensure` in new resources written for
+_Microsoft DSC_. Existing resources can keep `Ensure`. Declare only one of them.
+
+```powershell
+[DscProperty()]
+[System.Boolean]
+$_exist = $true
+```
+
+Keep the name in lowercase with the leading underscore, and always set the
+default value to `$true`. Without it, `_exist` is `$false` and `Set()` removes
+the object when a configuration leaves out the property.
+
+`Get()` sets `_exist` for you. If `GetCurrentState()` returns every key property,
+`_exist` is `$true`. If it leaves out a key property, `_exist` is `$false`. To
+decide this yourself, return `_exist` from `GetCurrentState()`.
+
+#### Let Microsoft DSC remove the object
+
+When a configuration sets `_exist` to `false`, _Microsoft DSC_ calls `Set()` only
+if the resource says that it handles removal. Declare a method with the name
+`SetHandlesExist` in your resource class to say so.
+
+```powershell
+hidden [void] SetHandlesExist()
+{
+    # The PowerShell adapter looks for this method by name and never calls it.
+}
+```
+
+> [!IMPORTANT]
+> Declare `SetHandlesExist()` in the resource class itself. The adapter does not
+> find the method in a base class. Without it, `dsc config set` stops with the
+> error `does not support delete and does not handle _exist as false`.
+
+#### Example that creates and removes a file
+
+`Modify()` receives `_exist` only when it differs from the current state. Check
+for `$false` first and remove the object. Otherwise create or update it.
+
+<!-- markdownlint-disable MD013 -->
+
+```powershell
+[DscResource()]
+class ExampleFile : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String] $Path
+
+    [DscProperty()]
+    [System.String] $Content
+
+    [DscProperty()]
+    [System.Boolean] $_exist = $true
+
+    ExampleFile() : base($PSScriptRoot)
+    {
+    }
+
+    [ExampleFile] Get()
+    {
+        return ([ResourceBase] $this).Get()
+    }
+
+    [System.Boolean] Test()
+    {
+        return ([ResourceBase] $this).Test()
+    }
+
+    [void] Set()
+    {
+        ([ResourceBase] $this).Set()
+    }
+
+    hidden [void] SetHandlesExist()
+    {
+        # The PowerShell adapter looks for this method by name and never calls it.
+    }
+
+    hidden [void] NormalizeProperties([System.Collections.Hashtable] $properties)
+    {
+        # A removed file has no content to compare.
+        if (-not $properties._exist)
+        {
+            $properties.Remove('Content')
+        }
+    }
+
+    hidden [System.Collections.Hashtable] GetCurrentState(
+        [System.Collections.Hashtable] $properties
+    )
+    {
+        if (-not (Test-Path -LiteralPath $properties.Path -PathType 'Leaf'))
+        {
+            # Leave out the key to report that the file does not exist.
+            return @{}
+        }
+
+        return @{
+            Path    = $properties.Path
+            Content = [System.String] (Get-Content -LiteralPath $properties.Path -Raw -ErrorAction 'Stop')
+        }
+    }
+
+    hidden [void] Modify([System.Collections.Hashtable] $properties)
+    {
+        if ($properties.ContainsKey('_exist') -and -not $properties._exist)
+        {
+            Remove-Item -LiteralPath $this.Path -ErrorAction 'Stop'
+            return
+        }
+
+        Set-Content -LiteralPath $this.Path -Value $this.Content -NoNewline -Encoding 'utf8' -ErrorAction 'Stop'
+    }
+}
+```
+
+<!-- markdownlint-enable MD013 -->
+
+This configuration removes the file. Leave out `_exist` or set it to `true` to
+create the file instead.
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Remove the example file
+    type: ExampleFile/ExampleFile
+    properties:
+      path: C:\Temp\Example.txt
+      _exist: false
+```
+
 ### Reasons
 
 The base class will populate the `Reasons` property if the actual state does not
