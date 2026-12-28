@@ -106,7 +106,7 @@ e.g. `$Ensure = [Ensure]:Present`.
 $Ensure
 ```
 
-### _exist
+### \_exist
 
 _Microsoft DSC_ uses the canonical property `_exist` to describe whether an
 object should exist. Use it instead of `Ensure` in new resources written for
@@ -146,8 +146,10 @@ hidden [void] SetHandlesExist()
 
 #### Example that creates and removes a file
 
-`Modify()` receives `_exist` only when it differs from the current state. Check
-for `$false` first and remove the object. Otherwise create or update it.
+`Modify()` receives the properties that are not in the desired state, each with
+its desired value. `_exist` is only included when it differs from the current
+state: `$false` means remove the object, `$true` means create it. Check for
+`$false` first and remove the object. Otherwise create or update it.
 
 <!-- markdownlint-disable MD013 -->
 
@@ -378,7 +380,8 @@ This method is used to change the state of the resource being controlled.
 This is called by `Set()`.
 
 The `$properties` passed into this method are the ones that need to be enforced and
-are not in the desired state.
+are not in the desired state. Each one has its desired value, not the current
+value.
 
 This function can either be used for any `Set/Add/Remove` behavior, but if this
 needs breaking up then additional methods can be created within your class
