@@ -190,15 +190,6 @@ class ExampleFile : ResourceBase
         # The PowerShell adapter looks for this method by name and never calls it.
     }
 
-    hidden [void] NormalizeProperties([System.Collections.Hashtable] $properties)
-    {
-        # A removed file has no content to compare.
-        if (-not $properties._exist)
-        {
-            $properties.Remove('Content')
-        }
-    }
-
     hidden [System.Collections.Hashtable] GetCurrentState(
         [System.Collections.Hashtable] $properties
     )

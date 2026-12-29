@@ -333,10 +333,20 @@ class ResourceBase
     hidden [System.Collections.Hashtable[]] Compare([System.Collections.Hashtable] $currentState, [System.String[]] $excludeProperties)
     {
         # $this.CachedDesiredState was set by the Get() method.
+        $desiredState = $this.CachedDesiredState.Clone()
+
+        # Nothing but the existence matters for an object that should not exist.
+        if ($desiredState.ContainsKey('_exist') -and -not $desiredState._exist)
+        {
+            $desiredState = @{
+                _exist = $false
+            }
+        }
+
         $CompareDscParameterState = @{
             CurrentValues     = $currentState
-            DesiredValues     = $this.CachedDesiredState
-            Properties        = $this.CachedDesiredState.Keys
+            DesiredValues     = $desiredState
+            Properties        = $desiredState.Keys
             ExcludeProperties = @(($excludeProperties + $this.ExcludeDscProperties) | Sort-Object -Unique)
             IncludeValue      = $true
             # This is needed to sort complex types.

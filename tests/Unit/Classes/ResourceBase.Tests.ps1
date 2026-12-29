@@ -1748,6 +1748,109 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
                 $mockResourceBaseInstance.Test() | Should-Be -Expected (-not $ExpectedExist)
             }
         }
+
+        Context 'When desired _exist is false and other properties are configured' {
+            BeforeAll {
+                $mockExistWithPropsScript = @'
+using module DscResource.Base
+
+class MyMockExistWithProperties : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    [DscProperty()]
+    [System.String]
+    $MyResourceProperty2
+
+    [DscProperty()]
+    [System.Boolean]
+    $_exist = $true
+
+    [DscProperty(NotConfigurable)]
+    [System.Collections.Hashtable[]]
+    $Reasons
+
+    hidden [System.Collections.Hashtable] $MockCurrentState = @{}
+    hidden [System.Collections.Hashtable] $LastNormalizedProperties
+    hidden [System.Collections.Hashtable] $LastAssertedProperties
+    hidden [System.Collections.Hashtable] $LastModifiedProperties
+
+    hidden [void] NormalizeProperties([System.Collections.Hashtable] $properties)
+    {
+        $this.LastNormalizedProperties = $properties.Clone()
+    }
+
+    hidden [void] AssertProperties([System.Collections.Hashtable] $properties)
+    {
+        $this.LastAssertedProperties = $properties.Clone()
+    }
+
+    [System.Collections.Hashtable] GetCurrentState([System.Collections.Hashtable] $properties)
+    {
+        return $this.MockCurrentState.Clone()
+    }
+
+    hidden [void] Modify([System.Collections.Hashtable] $properties)
+    {
+        $this.LastModifiedProperties = $properties.Clone()
+    }
+}
+'@
+
+                InModuleScope -ScriptBlock ([Scriptblock]::Create($mockExistWithPropsScript))
+            }
+
+            It 'Should test true, report no reasons, skip Modify(), and still pass all properties to NormalizeProperties() and AssertProperties() when absent' {
+                InModuleScope -ScriptBlock {
+                    $instance = [MyMockExistWithProperties]::new()
+                    $instance.MyResourceKeyProperty1 = 'ops'
+                    $instance.MyResourceProperty2 = 'Operations'
+                    $instance._exist = $false
+                    $instance.MockCurrentState = @{}
+
+                    $getResult = $instance.Get()
+
+                    $getResult._exist | Should-BeFalse
+                    $getResult.Reasons | Should-BeCollection -Count 0
+                    $instance.LastNormalizedProperties.MyResourceProperty2 | Should-Be -Expected 'Operations'
+                    $instance.LastAssertedProperties.MyResourceProperty2 | Should-Be -Expected 'Operations'
+                    $instance.Test() | Should-BeTrue
+
+                    $instance.Set()
+
+                    $instance.LastModifiedProperties | Should-BeNull
+                }
+            }
+
+            It 'Should report only _exist in Reasons and pass only _exist = false to Modify() when the object exists with different properties' {
+                InModuleScope -ScriptBlock {
+                    $instance = [MyMockExistWithProperties]::new()
+                    $instance.MyResourceKeyProperty1 = 'ops'
+                    $instance.MyResourceProperty2 = 'Operations'
+                    $instance._exist = $false
+                    $instance.MockCurrentState = @{
+                        MyResourceKeyProperty1 = 'ops'
+                        MyResourceProperty2    = 'OldDescription'
+                    }
+
+                    $getResult = $instance.Get()
+
+                    $getResult._exist | Should-BeTrue
+                    $getResult.MyResourceProperty2 | Should-Be -Expected 'OldDescription'
+                    $getResult.Reasons | Should-BeCollection -Count 1
+                    $getResult.Reasons[0].Code | Should-Be -Expected 'MyMockExistWithProperties:MyMockExistWithProperties:_exist'
+                    $instance.Test() | Should-BeFalse
+
+                    $instance.Set()
+
+                    $instance.LastModifiedProperties.Keys | Should-BeCollection -Count 1
+                    $instance.LastModifiedProperties.ContainsKey('_exist') | Should-BeTrue
+                    $instance.LastModifiedProperties._exist | Should-BeFalse
+                }
+            }
+        }
     }
 }
 
