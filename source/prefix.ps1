@@ -2,3 +2,6 @@ $script:dscResourceCommonModulePath = Join-Path -Path $PSScriptRoot -ChildPath '
 Import-Module -Name $script:dscResourceCommonModulePath
 
 $script:localizedData = Get-LocalizedData -DefaultUICulture 'en-US'
+
+# Send the Write-Verbose and Write-Debug messages of this module to Microsoft DSC.
+[ResourceBase]::EnableDscLogging($ExecutionContext.SessionState)

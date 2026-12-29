@@ -18,4 +18,6 @@ ConvertFrom-StringData @'
     InvalidExportProperty = Cannot export property '{0}' of resource '{1}'. Specify a DSC property that does not hold credentials or secure strings. (RB0014)
     SensitiveExportValue = Cannot export a credential or secure string in property '{0}' of resource '{1}'. (RB0015)
     New_ExportInstance_MissingProperty = Cannot export resource '{1}'. Required data is missing for {0}. (RB0016)
+    PropertyNotInDesiredState = The property '{0}' of resource '{1}' is not in the desired state. (RB0017)
+    SetPropertyWithoutValue = The property '{0}' will be set. (RB0018)
 '@

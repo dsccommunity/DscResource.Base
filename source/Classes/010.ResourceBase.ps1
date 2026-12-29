@@ -63,6 +63,25 @@ class ResourceBase
     }
 
     <#
+        Send Write-Verbose and Write-Debug messages of one module to Microsoft
+        DSC. A module calls this once from its module file and passes
+        $ExecutionContext.SessionState. DSC sets DSC_TRACE_LEVEL for each
+        process it starts. Without it, the preferences stay the same.
+    #>
+    static [void] EnableDscLogging([System.Management.Automation.SessionState] $sessionState)
+    {
+        if ($env:DSC_TRACE_LEVEL -in @('debug', 'trace'))
+        {
+            $sessionState.PSVariable.Set('script:VerbosePreference', 'Continue')
+        }
+
+        if ($env:DSC_TRACE_LEVEL -eq 'trace')
+        {
+            $sessionState.PSVariable.Set('script:DebugPreference', 'Continue')
+        }
+    }
+
+    <#
         Resources that support export override this method and expose static
         Export() methods on the concrete class. A null filter selects all
         instances. Return an empty array for no matches and throw on failure.
@@ -294,7 +313,15 @@ class ResourceBase
 
         foreach ($property in $propertiesToModify.Keys)
         {
-            Write-Verbose -Message ($this.localizedData.SetProperty -f $property, $propertiesToModify.$property)
+            if ($env:DSC_TRACE_LEVEL)
+            {
+                # The value can be a secret that dsc does not print itself.
+                Write-Verbose -Message ($this.localizedData.SetPropertyWithoutValue -f $property)
+            }
+            else
+            {
+                Write-Verbose -Message ($this.localizedData.SetProperty -f $property, $propertiesToModify.$property)
+            }
         }
 
         <#
@@ -314,6 +341,16 @@ class ResourceBase
         if ($this.PropertiesNotInDesiredState)
         {
             Write-Verbose -Message $this.localizedData.NotInDesiredState
+
+            if ($env:DSC_TRACE_LEVEL)
+            {
+                foreach ($property in $this.PropertiesNotInDesiredState)
+                {
+                    # Name the property only. A value can be a secret.
+                    Write-Information -MessageData ($this.localizedData.PropertyNotInDesiredState -f $property.Property, $this.GetType().Name)
+                }
+            }
+
             return $false
         }
 

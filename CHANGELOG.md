@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and read-only properties, embedded instances, `Ensure`, `Reasons`,
     repeated writes and failures during validation, reads and writes
     ([issue #6](https://github.com/dsccommunity/DscResource.Base/issues/6)).
+  - Add `EnableDscLogging()` so `dsc --trace-level` shows the
+    `Write-Verbose` and `Write-Debug` messages of the base class and of
+    each module that calls it. `Test()` names each property that is not in
+    the desired state as an information message
+    ([issue #75](https://github.com/dsccommunity/DscResource.Base/issues/75)).
 - Wiki
   - Show how to register a resource and export it with PowerShell or
     `dsc`. Explain how the PowerShell adapter calls the static `Export()`
@@ -29,6 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     service login and export both mandatory credentials as `null`.
   - Show how to add `_exist` to a resource and why the resource class must
     declare `SetHandlesExist()` before _Microsoft DSC_ can remove an object.
+  - Explain which command to use for each trace level of _Microsoft DSC_
+    and warn against secrets in messages.
 
 ### Changed
 
@@ -37,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     secure strings and their collections as `null` if the property declares
     `[AllowNull()]` and is not a key. Supply credentials before use
     ([issue #57](https://github.com/dsccommunity/DscResource.Base/issues/57)).
+  - `Set()` names each property it changes without the new value when
+    _Microsoft DSC_ runs the resource, so a secret in a string property
+    stays out of the trace messages
+    ([issue #75](https://github.com/dsccommunity/DscResource.Base/issues/75)).
   - Simplify the `ResourceBase` tests for `Assert()` and `Normalize()`. Verify
     that each passes the cached desired state to its property method
     exactly once
