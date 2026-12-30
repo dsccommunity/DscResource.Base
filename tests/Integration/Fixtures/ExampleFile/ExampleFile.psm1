@@ -42,6 +42,11 @@ class ExampleFile : ResourceBase
         return $instance.GetSetResult($whatIf)
     }
 
+    static [void] Delete([ExampleFile] $instance)
+    {
+        $instance.DeleteInstance()
+    }
+
     hidden [void] SetHandlesExist()
     {
         # The PowerShell adapter looks for this method by name and never calls it.

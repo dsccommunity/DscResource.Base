@@ -21,4 +21,5 @@ ConvertFrom-StringData @'
     PropertyNotInDesiredState = The property '{0}' of resource '{1}' is not in the desired state. (RB0017)
     SetPropertyWithoutValue = The property '{0}' will be set. (RB0018)
     PredictDesiredState = Predicting the state of resource '{0}' without changing it. (RB0019)
+    DeleteInstanceMissingProperty = Cannot delete resource '{0}' because it has neither the property _exist nor Ensure. Add one of them or override DeleteInstance(). (RB0020)
 '@

@@ -144,6 +144,33 @@ hidden [void] SetHandlesExist()
 > find the method in a base class. Without it, `dsc config set` stops with the
 > error `does not support delete and does not handle _exist as false`.
 
+#### Let Microsoft DSC delete the object
+
+`dsc resource delete` removes one object without a configuration. It
+needs a static method with the name `Delete` in your resource class. Call
+[`DeleteInstance()`](#deleteinstance) from it:
+
+```powershell
+static [void] Delete([MyDscResource] $instance)
+{
+    $instance.DeleteInstance()
+}
+```
+
+The two methods serve different commands, so declare both:
+
+| Method              | Used by                                  |
+|---------------------|------------------------------------------|
+| `SetHandlesExist()` | `dsc config set` with `_exist: false`    |
+| `Delete()`          | `dsc resource delete` with only the keys |
+
+> [!NOTE]
+> The PowerShell adapters report the delete capability if they find a
+> method named `Delete`, but they don't call it yet. Until they do,
+> `dsc resource delete` stops with the error
+> `does not support delete operation`. Keep `SetHandlesExist()`, so that
+> `dsc config set` can still remove the object.
+
 #### Example that creates and removes a file
 
 `Modify()` receives the desired value of each enforced property that differs
@@ -356,7 +383,8 @@ class MyDscResource : ResourceBase
 The two methods you must implement which are `GetCurrentState()` and `Modify()`.
 There are two optional methods which you may use these are `AssertProperties()` and
 `NormalizeProperties()`. For _Microsoft DSC_, `GetSetResult()` returns the
-result of the static `Set()` methods, with what-if.
+result of the static `Set()` methods, with what-if, and `DeleteInstance()`
+removes the object for the static `Delete()` method.
 
 ### GetCurrentState
 
@@ -407,11 +435,36 @@ Example uses:
 - Formatting a file path
 - Formatting a URL
 
+### DeleteInstance
+
+This method removes the object. Call it from the static `Delete()` method
+of your resource class. It sets `_exist` to `$false`, or `Ensure` to
+`Absent`, and calls `Set()`.
+
+- `Modify()` removes the object the same way as for a configuration, so
+  there is no second code path to maintain.
+- If the object doesn't exist, `Modify()` isn't called.
+- With `_exist`, the other properties of the instance are ignored. With
+  `Ensure`, pass only the key properties.
+- A resource with neither `_exist` nor `Ensure` throws an error. Override
+  `DeleteInstance()` in that resource to remove the object yourself.
+
 ### GetSetResult
 
-A resource can declare static `Set()` methods that return the state after
-the change and the names of the properties that changed. The overload with
-a second parameter supports what-if. Call `GetSetResult()` from both:
+`dsc config set --what-if` is a dry run, like `-WhatIf` in PowerShell. It
+changes nothing. For each resource it shows the state before and the state
+the resource would have after, so a configuration can be reviewed before
+it's applied.
+
+In _Microsoft DSC_, what-if isn't a separate operation. It's the set
+operation in a mode that changes nothing. Only the resource knows what its
+set would do, so the resource reports the result instead of making the
+change.
+
+A resource class does this with static `Set()` methods. They return the
+state after the change and the names of the properties that changed. The
+overload with a second parameter supports what-if: if `$whatIf` is
+`$true`, it returns the predicted state. Call `GetSetResult()` from both:
 
 ```powershell
 static [System.Tuple[MyDscResource, System.String[]]] Set([MyDscResource] $instance)
@@ -441,11 +494,16 @@ Keep the instance method `Set()`. PSDSC and the current PowerShell
 adapters call it.
 
 > [!NOTE]
-> The PowerShell adapters don't call the static `Set()` methods yet. Until
-> they do, `dsc config set --what-if` doesn't use the prediction of the
-> resource. Don't add a method named `WhatIf`. The adapter
-> reports the what-if capability if it finds that name, but never calls
-> the method.
+> The PowerShell adapters call only the instance method `Set()` today, so
+> the static `Set()` methods aren't used yet. They are there for when the
+> adapters start to call them. Until then, `dsc config set --what-if`
+> stops for a class-based resource with
+> `resource implements pre-test and does not support what-if`.
+
+> [!IMPORTANT]
+> Don't add a method named `WhatIf`. The adapter decides what a resource
+> can do from the names of its methods. If it finds `WhatIf`, it reports
+> that the resource supports what-if, but it never calls the method.
 
 ### GetPredictedState
 

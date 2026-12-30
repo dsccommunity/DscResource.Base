@@ -101,6 +101,21 @@ Describe 'ResourceBase' {
             }
         }
 
+        Context 'When deleting a setting that uses Ensure' {
+            It 'Should remove the setting once and do nothing the second time' {
+                $resource.DeleteInstance()
+
+                $resource.Ensure.ToString() | Should-Be -Expected 'Absent'
+                $storedSettings.Web.ContainsKey('Retries') | Should-BeFalse
+                $storedSettings.Web.ContainsKey('Timeout') | Should-BeTrue
+                $resource.WriteCount | Should-Be -Expected 1
+
+                $resource.DeleteInstance()
+
+                $resource.WriteCount | Should-Be -Expected 1
+            }
+        }
+
         Context 'When predicting the result of Set() for what-if' {
             It 'Should report the same state and changed properties as the change' {
                 $resource.Value = 5
@@ -410,6 +425,14 @@ Describe 'ResourceBase' {
             $profile.StoredProfile = $storedProfile
         }
 
+        Context 'When deleting a profile' {
+            It 'Should explain that the resource needs _exist or Ensure' {
+                $null = { $profile.DeleteInstance() } | Should-Throw -ExceptionMessage '*ExampleProfile*neither*_exist*Ensure*(RB0020)'
+
+                $storedProfile.Label | Should-Be -Expected 'Public'
+            }
+        }
+
         Context 'When the normalized label already matches' {
             It 'Should return the stored label and skip the write without changing the input' {
                 $profile.Label = '  Public  '
@@ -660,6 +683,24 @@ Describe 'ResourceBase' {
                 Test-Path -Path $targetPath | Should-BeFalse
                 $file.Get()._exist | Should-BeFalse
                 $file.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When calling the static Delete() method' {
+            It 'Should remove an existing file with only the key' {
+                Set-Content -Path $targetPath -Value 'Hello' -NoNewline
+
+                $fileType::Delete($file)
+
+                Test-Path -Path $targetPath | Should-BeFalse
+                $file.Get()._exist | Should-BeFalse
+            }
+
+            It 'Should not fail if the file is already missing' {
+                $fileType::Delete($file)
+                $fileType::Delete($file)
+
+                Test-Path -Path $targetPath | Should-BeFalse
             }
         }
 

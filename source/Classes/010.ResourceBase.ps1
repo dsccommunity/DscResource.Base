@@ -420,6 +420,29 @@ class ResourceBase
         return $currentState
     }
 
+    <#
+        Removes the object. A resource calls it from its static Delete()
+        method. It sets _exist to $false, or Ensure to Absent, and calls
+        Set(), so Modify() removes the object only if it exists.
+    #>
+    hidden [void] DeleteInstance()
+    {
+        if ($this | Test-DscProperty -Name '_exist')
+        {
+            $this._exist = $false
+        }
+        elseif ($this | Test-DscProperty -Name 'Ensure')
+        {
+            $this.Ensure = 'Absent'
+        }
+        else
+        {
+            throw ($this.localizedData.DeleteInstanceMissingProperty -f $this.GetType().Name)
+        }
+
+        $this.Set()
+    }
+
     [System.Boolean] Test()
     {
         Write-Debug -Message ($this.localizedData.TestDesiredState -f $this.GetType().Name)

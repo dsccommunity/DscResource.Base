@@ -2448,6 +2448,211 @@ $script:mockSetResourceType = [MyMockSetResource]
     }
 }
 
+Describe 'ResourceBase\DeleteInstance()' -Tag 'DeleteInstance' {
+    BeforeAll {
+        Mock -CommandName Get-ClassName -MockWith {
+            # Only return localized strings for this class name.
+            @('ResourceBase')
+        }
+
+        $inModuleScopeScriptBlock = @'
+using module DscResource.Base
+
+class MyMockDeleteExist : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    [DscProperty()]
+    [System.String]
+    $MyResourceProperty2
+
+    [DscProperty()]
+    [System.Boolean]
+    $_exist = $true
+
+    hidden [System.Boolean] $Exists = $true
+    hidden [System.Collections.Hashtable[]] $ModifyCalls = @()
+
+    MyMockDeleteExist () {}
+
+    static [void] Delete([MyMockDeleteExist] $instance)
+    {
+        $instance.DeleteInstance()
+    }
+
+    hidden [System.Collections.Hashtable] GetCurrentState([System.Collections.Hashtable] $properties)
+    {
+        if (-not $this.Exists)
+        {
+            return @{}
+        }
+
+        return @{
+            MyResourceKeyProperty1 = $properties.MyResourceKeyProperty1
+            MyResourceProperty2    = 'MyValue2'
+        }
+    }
+
+    hidden [void] Modify([System.Collections.Hashtable] $properties)
+    {
+        $this.ModifyCalls += $properties
+        $this.Exists = $false
+    }
+}
+
+class MyMockDeleteEnsure : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    [DscProperty()]
+    [Ensure]
+    $Ensure = [Ensure]::Present
+
+    hidden [System.Boolean] $Exists = $true
+    hidden [System.Collections.Hashtable[]] $ModifyCalls = @()
+
+    MyMockDeleteEnsure () {}
+
+    hidden [System.Collections.Hashtable] GetCurrentState([System.Collections.Hashtable] $properties)
+    {
+        if (-not $this.Exists)
+        {
+            return @{}
+        }
+
+        return @{
+            MyResourceKeyProperty1 = $properties.MyResourceKeyProperty1
+        }
+    }
+
+    hidden [void] Modify([System.Collections.Hashtable] $properties)
+    {
+        $this.ModifyCalls += $properties
+        $this.Exists = $false
+    }
+}
+
+class MyMockDeleteNeither : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    hidden [System.Int32] $ReadCount
+
+    MyMockDeleteNeither () {}
+
+    hidden [System.Collections.Hashtable] GetCurrentState([System.Collections.Hashtable] $properties)
+    {
+        $this.ReadCount++
+
+        return @{}
+    }
+}
+
+$script:mockDeleteExistType = [MyMockDeleteExist]
+$script:mockDeleteEnsureType = [MyMockDeleteEnsure]
+$script:mockDeleteNeitherType = [MyMockDeleteNeither]
+'@
+
+        InModuleScope -ScriptBlock ([Scriptblock]::Create($inModuleScopeScriptBlock))
+    }
+
+    Context 'When the resource has the property _exist' {
+        BeforeEach {
+            InModuleScope -ScriptBlock {
+                $script:mockResourceBaseInstance = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                } -as $mockDeleteExistType
+            }
+        }
+
+        It 'Should remove an existing object through the static Delete() method' {
+            InModuleScope -ScriptBlock {
+                $mockDeleteExistType::Delete($mockResourceBaseInstance)
+
+                $mockResourceBaseInstance._exist | Should-BeFalse
+                $mockResourceBaseInstance.ModifyCalls | Should-BeCollection -Count 1
+                $mockResourceBaseInstance.ModifyCalls[0].Keys | Should-BeCollection -Expected @('_exist')
+                $mockResourceBaseInstance.ModifyCalls[0]._exist | Should-BeFalse
+            }
+        }
+
+        It 'Should ignore the other properties of the instance' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.MyResourceProperty2 = 'MyOtherValue2'
+
+                $mockResourceBaseInstance.DeleteInstance()
+
+                $mockResourceBaseInstance.ModifyCalls | Should-BeCollection -Count 1
+                $mockResourceBaseInstance.ModifyCalls[0].Keys | Should-BeCollection -Expected @('_exist')
+            }
+        }
+
+        It 'Should not call Modify() if the object does not exist' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Exists = $false
+
+                $mockResourceBaseInstance.DeleteInstance()
+                $mockResourceBaseInstance.DeleteInstance()
+
+                $mockResourceBaseInstance.ModifyCalls | Should-BeCollection -Count 0
+            }
+        }
+    }
+
+    Context 'When the resource has the property Ensure' {
+        BeforeEach {
+            InModuleScope -ScriptBlock {
+                $script:mockResourceBaseInstance = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                } -as $mockDeleteEnsureType
+            }
+        }
+
+        It 'Should remove an existing object' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.DeleteInstance()
+
+                $mockResourceBaseInstance.Ensure.ToString() | Should-Be -Expected 'Absent'
+                $mockResourceBaseInstance.ModifyCalls | Should-BeCollection -Count 1
+                $mockResourceBaseInstance.ModifyCalls[0].Keys | Should-BeCollection -Expected @('Ensure')
+                $mockResourceBaseInstance.ModifyCalls[0].Ensure.ToString() | Should-Be -Expected 'Absent'
+            }
+        }
+
+        It 'Should not call Modify() if the object does not exist' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Exists = $false
+
+                $mockResourceBaseInstance.DeleteInstance()
+
+                $mockResourceBaseInstance.ModifyCalls | Should-BeCollection -Count 0
+            }
+        }
+    }
+
+    Context 'When the resource has neither _exist nor Ensure' {
+        It 'Should throw the correct error without reading the current state' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                } -as $mockDeleteNeitherType
+
+                $mockMessage = $mockResourceBaseInstance.localizedData.DeleteInstanceMissingProperty -f 'MyMockDeleteNeither'
+
+                $null = { $mockResourceBaseInstance.DeleteInstance() } | Should-Throw -ExceptionMessage $mockMessage
+
+                $mockResourceBaseInstance.ReadCount | Should-Be -Expected 0
+            }
+        }
+    }
+}
+
 Describe 'ResourceBase\GetPredictedState()' -Tag 'GetPredictedState' {
     BeforeAll {
         Mock -CommandName Get-ClassName -MockWith {
