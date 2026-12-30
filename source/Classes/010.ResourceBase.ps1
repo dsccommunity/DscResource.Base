@@ -322,9 +322,11 @@ class ResourceBase
     }
 
     <#
-        Returns a hashtable containing all properties that should be enforced and
-        are not in desired state, or $null if all enforced properties are in
-        desired state.
+        Returns a hashtable for each enforced property that differs from the
+        desired state, or $null if all enforced properties match.
+
+        If the desired _exist value is $false, compare only _exist. If _exist
+        is excluded from comparison, the other properties still apply.
 
         This method should normally not be overridden.
 
@@ -333,10 +335,11 @@ class ResourceBase
     hidden [System.Collections.Hashtable[]] Compare([System.Collections.Hashtable] $currentState, [System.String[]] $excludeProperties)
     {
         # $this.CachedDesiredState was set by the Get() method.
-        $desiredState = $this.CachedDesiredState.Clone()
+        $desiredState = $this.CachedDesiredState
+        $excludedProperties = @(($excludeProperties + $this.ExcludeDscProperties) | Sort-Object -Unique)
 
-        # Nothing but the existence matters for an object that should not exist.
-        if ($desiredState.ContainsKey('_exist') -and -not $desiredState._exist)
+        # Narrow the comparison without changing the cached properties.
+        if ($desiredState.ContainsKey('_exist') -and -not $desiredState._exist -and '_exist' -notin $excludedProperties)
         {
             $desiredState = @{
                 _exist = $false
@@ -347,7 +350,7 @@ class ResourceBase
             CurrentValues     = $currentState
             DesiredValues     = $desiredState
             Properties        = $desiredState.Keys
-            ExcludeProperties = @(($excludeProperties + $this.ExcludeDscProperties) | Sort-Object -Unique)
+            ExcludeProperties = $excludedProperties
             IncludeValue      = $true
             # This is needed to sort complex types.
             SortArrayValues   = $true

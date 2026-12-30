@@ -1821,6 +1821,7 @@ $script:mockExistWithPropsInstance = [MyMockExistWithProperties]::new()
                     $mockExistWithPropsInstance.LastNormalizedProperties.MyResourceProperty2 | Should-Be -Expected 'Operations'
                     $mockExistWithPropsInstance.LastAssertedProperties.MyResourceProperty2 | Should-Be -Expected 'Operations'
                     $mockExistWithPropsInstance.Test() | Should-BeTrue
+                    $mockExistWithPropsInstance.CachedDesiredState.Keys | Should-BeCollection -Count 3
 
                     $mockExistWithPropsInstance.Set()
 
@@ -1854,6 +1855,55 @@ $script:mockExistWithPropsInstance = [MyMockExistWithProperties]::new()
                     $mockExistWithPropsInstance.LastModifiedProperties.Keys.Count | Should-Be -Expected 1
                     $mockExistWithPropsInstance.LastModifiedProperties.ContainsKey('_exist') | Should-BeTrue
                     $mockExistWithPropsInstance.LastModifiedProperties._exist | Should-BeFalse
+                }
+            }
+
+            It 'Should still enforce other properties when the resource excludes _exist' {
+                InModuleScope -ScriptBlock {
+                    $resource = [System.Activator]::CreateInstance($mockExistWithPropsInstance.GetType())
+                    $resource.MyResourceKeyProperty1 = 'ops'
+                    $resource.MyResourceProperty2 = 'Operations'
+                    $resource._exist = $false
+                    $resource.ExcludeDscProperties = @('_exist')
+                    $resource.MockCurrentState = @{
+                        MyResourceKeyProperty1 = 'ops'
+                        MyResourceProperty2    = 'OldDescription'
+                    }
+
+                    $getResult = $resource.Get()
+
+                    $getResult.Reasons | Should-BeCollection -Count 1
+                    $getResult.Reasons[0].Code | Should-Be -Expected 'MyMockExistWithProperties:MyMockExistWithProperties:MyResourceProperty2'
+                    $resource.Test() | Should-BeFalse
+
+                    $resource.Set()
+
+                    $resource.LastModifiedProperties.Keys | Should-BeCollection -Count 1
+                    $resource.LastModifiedProperties.MyResourceProperty2 | Should-Be -Expected 'Operations'
+                }
+            }
+
+            It 'Should respect _exist passed to Compare() together with the resource exclusions' {
+                InModuleScope -ScriptBlock {
+                    $resource = [System.Activator]::CreateInstance($mockExistWithPropsInstance.GetType())
+                    $resource.ExcludeDscProperties = @('MyResourceKeyProperty1')
+                    $resource.CachedDesiredState = @{
+                        MyResourceKeyProperty1 = 'ops'
+                        MyResourceProperty2    = 'Operations'
+                        _exist                 = $false
+                    }
+                    $currentState = @{
+                        MyResourceKeyProperty1 = 'other'
+                        MyResourceProperty2    = 'OldDescription'
+                        _exist                 = $true
+                    }
+
+                    $differences = $resource.Compare($currentState, @('_exist'))
+
+                    $differences | Should-NotBeNull
+                    $differences | Should-BeCollection -Count 1
+                    $differences[0].Property | Should-Be -Expected 'MyResourceProperty2'
+                    $differences[0].ExpectedValue | Should-Be -Expected 'Operations'
                 }
             }
         }

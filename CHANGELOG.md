@@ -33,10 +33,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `ResourceBase`
-  - Only compare `_exist` in `ResourceBase.Compare()` when desired `_exist` is
-    `$false`, so non-existent objects with other configured properties test in
-    desired state without invoking `Modify()`, and existing objects pass only
-    `_exist = $false` to `Modify()`
+  - When the desired `_exist` is `$false` and comparison includes `_exist`,
+    `ResourceBase.Compare()` checks only that property. An absent object
+    is already in the desired state. For an existing object, `Modify()`
+    receives only `_exist = $false`
     ([issue #69](https://github.com/dsccommunity/DscResource.Base/issues/69)).
   - `ResourceBase.NewExportInstance()` now exports mandatory credentials,
     secure strings and their collections as `null` if the property declares
