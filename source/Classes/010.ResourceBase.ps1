@@ -331,6 +331,95 @@ class ResourceBase
         $this.Modify($propertiesToModify)
     }
 
+    <#
+        Returns the state after Set() and the names of the properties that
+        changed, as [System.Tuple[<ResourceClass>, System.String[]]]. A
+        resource calls it from its static Set() methods. For what-if, pass
+        $true to return the predicted state without calling Modify().
+    #>
+    hidden [System.Object] GetSetResult([System.Boolean] $whatIf)
+    {
+        $state = $null
+
+        if ($whatIf)
+        {
+            Write-Debug -Message ($this.localizedData.PredictDesiredState -f $this.GetType().Name)
+
+            $state = $this.Get()
+        }
+        else
+        {
+            $this.Set()
+        }
+
+        # Read the differences before the next Get(), which finds none.
+        [System.Collections.Hashtable[]] $differences = @($this.PropertiesNotInDesiredState).Where({ $_ })
+        [System.String[]] $names = @($differences.ForEach({ $_.Property }) | Sort-Object)
+
+        if ($whatIf)
+        {
+            $state = $this.GetPredictedState($state, $differences)
+        }
+        else
+        {
+            $state = $this.Get()
+        }
+
+        return New-DscResultTuple -Type @($this.GetType(), [System.String[]]) -Value @($state, $names)
+    }
+
+    <#
+        Returns the state that Set() would leave behind. The parameter
+        currentState is the result of Get() and differences holds the
+        properties that are not in the desired state.
+
+        Override this method if a change has effects that ResourceBase cannot
+        know, such as a value that the system assigns.
+    #>
+    hidden [ResourceBase] GetPredictedState([ResourceBase] $currentState, [System.Collections.Hashtable[]] $differences)
+    {
+        $names = $differences.ForEach({ $_.Property })
+
+        $isRemoved = ('_exist' -in $names -and -not $this._exist) -or
+            ('Ensure' -in $names -and [System.String] $this.Ensure -eq 'Absent')
+
+        if ($isRemoved)
+        {
+            # Only the keys are left of an object that is removed.
+            $removed = [System.Activator]::CreateInstance($this.GetType())
+            $keys = $this | Get-DscProperty -Attribute 'Key'
+
+            foreach ($name in $keys.Keys)
+            {
+                $removed.$name = $keys.$name
+            }
+
+            if ('_exist' -in $names)
+            {
+                $removed._exist = $false
+            }
+            else
+            {
+                $removed.Ensure = $this.Ensure
+            }
+
+            return $removed
+        }
+
+        foreach ($difference in $differences)
+        {
+            $currentState.($difference.Property) = $difference.ExpectedValue
+        }
+
+        if ($differences -and ($this | Test-DscProperty -Name 'Reasons'))
+        {
+            # The reasons describe the differences that Set() removes.
+            $currentState.Reasons = $null
+        }
+
+        return $currentState
+    }
+
     [System.Boolean] Test()
     {
         Write-Debug -Message ($this.localizedData.TestDesiredState -f $this.GetType().Name)

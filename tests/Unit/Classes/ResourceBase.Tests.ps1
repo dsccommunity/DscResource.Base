@@ -2257,6 +2257,412 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
     }
 }
 
+Describe 'ResourceBase\GetSetResult()' -Tag 'GetSetResult' {
+    BeforeAll {
+        Mock -CommandName Get-ClassName -MockWith {
+            # Only return localized strings for this class name.
+            @('ResourceBase')
+        }
+
+        $inModuleScopeScriptBlock = @'
+using module DscResource.Base
+
+class MyMockSetResource : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    [DscProperty()]
+    [System.String]
+    $MyResourceProperty2
+
+    [DscProperty()]
+    [System.String]
+    $MyResourceProperty3
+
+    hidden [System.Collections.Hashtable] $System = @{
+        MyResourceKeyProperty1 = 'MyValue1'
+        MyResourceProperty2    = 'MyValue2'
+        MyResourceProperty3    = 'MyValue3'
+    }
+
+    hidden [System.Int32] $ReadCount
+    hidden [System.Int32] $ModifyCount
+
+    MyMockSetResource () {}
+
+    static [System.Tuple[MyMockSetResource, System.String[]]] Set([MyMockSetResource] $instance)
+    {
+        return $instance.GetSetResult($false)
+    }
+
+    static [System.Tuple[MyMockSetResource, System.String[]]] Set([MyMockSetResource] $instance, [System.Boolean] $whatIf)
+    {
+        return $instance.GetSetResult($whatIf)
+    }
+
+    hidden [System.Collections.Hashtable] GetCurrentState([System.Collections.Hashtable] $properties)
+    {
+        $this.ReadCount++
+
+        return $this.System.Clone()
+    }
+
+    hidden [void] Modify([System.Collections.Hashtable] $properties)
+    {
+        $this.ModifyCount++
+
+        foreach ($name in $properties.Keys)
+        {
+            $this.System[$name] = $properties[$name]
+        }
+    }
+}
+
+$script:mockSetResourceType = [MyMockSetResource]
+'@
+
+        InModuleScope -ScriptBlock ([Scriptblock]::Create($inModuleScopeScriptBlock))
+    }
+
+    BeforeEach {
+        InModuleScope -ScriptBlock {
+            $script:mockResourceBaseInstance = @{
+                MyResourceKeyProperty1 = 'MyValue1'
+                MyResourceProperty2    = 'MyNewValue2'
+                MyResourceProperty3    = 'MyNewValue3'
+            } -as $mockSetResourceType
+        }
+    }
+
+    Context 'When the system is not in the desired state' {
+        It 'Should predict the state for what-if without calling Modify()' {
+            InModuleScope -ScriptBlock {
+                $result = $mockSetResourceType::Set($mockResourceBaseInstance, $true)
+
+                $result.GetType().GenericTypeArguments | Should-BeCollection -Expected @($mockSetResourceType, [System.String[]])
+
+                $result.Item1.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                $result.Item1.MyResourceProperty2 | Should-Be -Expected 'MyNewValue2'
+                $result.Item1.MyResourceProperty3 | Should-Be -Expected 'MyNewValue3'
+                $result.Item2 | Should-BeCollection -Expected @('MyResourceProperty2', 'MyResourceProperty3')
+
+                $mockResourceBaseInstance.ModifyCount | Should-Be -Expected 0
+                $mockResourceBaseInstance.ReadCount | Should-Be -Expected 1
+                $mockResourceBaseInstance.System.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+            }
+        }
+
+        It 'Should return the new state and the changed properties' {
+            InModuleScope -ScriptBlock {
+                $result = $mockSetResourceType::Set($mockResourceBaseInstance)
+
+                $result.GetType().GenericTypeArguments | Should-BeCollection -Expected @($mockSetResourceType, [System.String[]])
+
+                $result.Item1.MyResourceProperty2 | Should-Be -Expected 'MyNewValue2'
+                $result.Item1.MyResourceProperty3 | Should-Be -Expected 'MyNewValue3'
+                $result.Item2 | Should-BeCollection -Expected @('MyResourceProperty2', 'MyResourceProperty3')
+
+                $mockResourceBaseInstance.ModifyCount | Should-Be -Expected 1
+            }
+        }
+
+        It 'Should report the same result for what-if as for the change' {
+            InModuleScope -ScriptBlock {
+                $predicted = $mockResourceBaseInstance.GetSetResult($true)
+                $actual = $mockResourceBaseInstance.GetSetResult($false)
+
+                $predicted.Item2 | Should-BeCollection -Expected $actual.Item2
+
+                foreach ($name in @('MyResourceKeyProperty1', 'MyResourceProperty2', 'MyResourceProperty3'))
+                {
+                    $predicted.Item1.$name | Should-Be -Expected $actual.Item1.$name
+                }
+            }
+        }
+
+        It 'Should return the state that the resource reports after the change' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance | Add-Member -MemberType ScriptMethod -Name 'Modify' -Value {
+                    # The system stores a different value than requested.
+                    $this.System.MyResourceProperty2 = 'MyAssignedValue2'
+                } -Force
+
+                $result = $mockResourceBaseInstance.GetSetResult($false)
+
+                $result.Item1.MyResourceProperty2 | Should-Be -Expected 'MyAssignedValue2'
+            }
+        }
+    }
+
+    Context 'When the system is in the desired state' {
+        BeforeEach {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.MyResourceProperty2 = 'MyValue2'
+                $mockResourceBaseInstance.MyResourceProperty3 = 'MyValue3'
+            }
+        }
+
+        It 'Should return the current state and an empty list if what-if is <_>' -ForEach @($true, $false) {
+            InModuleScope -Parameters @{ whatIf = $_ } -ScriptBlock {
+                $result = $mockResourceBaseInstance.GetSetResult($whatIf)
+
+                $result.Item1.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+                Should-HaveType -Actual $result.Item2 -Expected ([System.String[]])
+                $result.Item2.Count | Should-Be -Expected 0
+                $mockResourceBaseInstance.ModifyCount | Should-Be -Expected 0
+            }
+        }
+    }
+
+    Context 'When Modify() fails' {
+        It 'Should throw the error instead of returning a result' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance | Add-Member -MemberType ScriptMethod -Name 'Modify' -Value {
+                    throw 'MockModifyError'
+                } -Force
+
+                $null = { $mockResourceBaseInstance.GetSetResult($false) } | Should-Throw -ExceptionMessage '*MockModifyError*'
+            }
+        }
+    }
+
+    Context 'When a resource overrides GetPredictedState()' {
+        It 'Should return the state from the override for what-if' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance | Add-Member -MemberType ScriptMethod -Name 'GetPredictedState' -Value {
+                    param ($currentState, $differences)
+
+                    $currentState.MyResourceProperty2 = 'MyAssignedValue2'
+
+                    return $currentState
+                } -Force
+
+                $result = $mockResourceBaseInstance.GetSetResult($true)
+
+                $result.Item1.MyResourceProperty2 | Should-Be -Expected 'MyAssignedValue2'
+                $result.Item2 | Should-BeCollection -Expected @('MyResourceProperty2', 'MyResourceProperty3')
+            }
+        }
+    }
+}
+
+Describe 'ResourceBase\GetPredictedState()' -Tag 'GetPredictedState' {
+    BeforeAll {
+        Mock -CommandName Get-ClassName -MockWith {
+            # Only return localized strings for this class name.
+            @('ResourceBase')
+        }
+
+        $inModuleScopeScriptBlock = @'
+using module DscResource.Base
+
+class MyMockPredictReason
+{
+    [DscProperty()]
+    [System.String]
+    $Code
+
+    [DscProperty()]
+    [System.String]
+    $Phrase
+}
+
+class MyMockPredictExist : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    [DscProperty()]
+    [System.String]
+    $MyResourceProperty2
+
+    [DscProperty()]
+    [System.Boolean]
+    $_exist = $true
+
+    MyMockPredictExist () {}
+}
+
+class MyMockPredictEnsure : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    [DscProperty()]
+    [System.String]
+    $MyResourceProperty2
+
+    [DscProperty()]
+    [Ensure]
+    $Ensure = [Ensure]::Present
+
+    [DscProperty(NotConfigurable)]
+    [MyMockPredictReason[]]
+    $Reasons
+
+    MyMockPredictEnsure () {}
+}
+
+$script:mockPredictReasonType = [MyMockPredictReason]
+$script:mockPredictExistType = [MyMockPredictExist]
+$script:mockPredictEnsureType = [MyMockPredictEnsure]
+'@
+
+        InModuleScope -ScriptBlock ([Scriptblock]::Create($inModuleScopeScriptBlock))
+    }
+
+    Context 'When there are no differences' {
+        It 'Should return the current state unchanged' {
+            InModuleScope -ScriptBlock {
+                $desired = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                } -as $mockPredictEnsureType
+
+                $current = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    MyResourceProperty2    = 'MyValue2'
+                    Reasons                = @(
+                        (@{
+                            Code = 'Supplied'
+                        } -as $mockPredictReasonType)
+                    )
+                } -as $mockPredictEnsureType
+
+                $result = $desired.GetPredictedState($current, @())
+
+                $result.MyResourceProperty2 | Should-Be -Expected 'MyValue2'
+                $result.Reasons | Should-BeCollection -Count 1
+            }
+        }
+    }
+
+    Context 'When a property differs' {
+        It 'Should set the expected value and clear the reasons' {
+            InModuleScope -ScriptBlock {
+                $desired = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    MyResourceProperty2    = 'MyNewValue2'
+                } -as $mockPredictEnsureType
+
+                $current = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    MyResourceProperty2    = 'MyValue2'
+                    Reasons                = @(
+                        (@{
+                            Code = 'MyMockPredictEnsure:MyMockPredictEnsure:MyResourceProperty2'
+                        } -as $mockPredictReasonType)
+                    )
+                } -as $mockPredictEnsureType
+
+                $result = $desired.GetPredictedState($current, @(
+                        @{
+                            Property      = 'MyResourceProperty2'
+                            ExpectedValue = 'MyNewValue2'
+                            ActualValue   = 'MyValue2'
+                        }
+                    ))
+
+                Should-HaveType -Actual $result -Expected $mockPredictEnsureType
+                $result.MyResourceProperty2 | Should-Be -Expected 'MyNewValue2'
+                $result.Reasons | Should-BeNull
+            }
+        }
+    }
+
+    Context 'When an object is created' {
+        It 'Should report that the object exists with the desired values' {
+            InModuleScope -ScriptBlock {
+                $desired = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    MyResourceProperty2    = 'MyNewValue2'
+                } -as $mockPredictExistType
+
+                $current = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    _exist                 = $false
+                } -as $mockPredictExistType
+
+                $result = $desired.GetPredictedState($current, @(
+                        @{
+                            Property      = '_exist'
+                            ExpectedValue = $true
+                            ActualValue   = $false
+                        }
+                        @{
+                            Property      = 'MyResourceProperty2'
+                            ExpectedValue = 'MyNewValue2'
+                            ActualValue   = $null
+                        }
+                    ))
+
+                $result._exist | Should-BeTrue
+                $result.MyResourceProperty2 | Should-Be -Expected 'MyNewValue2'
+            }
+        }
+    }
+
+    Context 'When an object is removed' {
+        It 'Should keep only the keys and set _exist to false' {
+            InModuleScope -ScriptBlock {
+                $desired = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    MyResourceProperty2    = 'Ignored'
+                    _exist                 = $false
+                } -as $mockPredictExistType
+
+                $current = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    MyResourceProperty2    = 'MyValue2'
+                } -as $mockPredictExistType
+
+                $result = $desired.GetPredictedState($current, @(
+                        @{
+                            Property      = '_exist'
+                            ExpectedValue = $false
+                            ActualValue   = $true
+                        }
+                    ))
+
+                Should-HaveType -Actual $result -Expected $mockPredictExistType
+                $result.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                $result.MyResourceProperty2 | Should-BeNull
+                $result._exist | Should-BeFalse
+            }
+        }
+
+        It 'Should keep only the keys and set Ensure to Absent' {
+            InModuleScope -ScriptBlock {
+                $desired = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    Ensure                 = 'Absent'
+                } -as $mockPredictEnsureType
+
+                $current = @{
+                    MyResourceKeyProperty1 = 'MyValue1'
+                    MyResourceProperty2    = 'MyValue2'
+                } -as $mockPredictEnsureType
+
+                $result = $desired.GetPredictedState($current, @(
+                        @{
+                            Property      = 'Ensure'
+                            ExpectedValue = [Ensure]::Absent
+                            ActualValue   = [Ensure]::Present
+                        }
+                    ))
+
+                $result.MyResourceKeyProperty1 | Should-Be -Expected 'MyValue1'
+                $result.MyResourceProperty2 | Should-BeNull
+                $result.Ensure.ToString() | Should-Be -Expected 'Absent'
+                $result.Reasons | Should-BeNull
+            }
+        }
+    }
+}
+
 Describe 'ResourceBase\EnableDscLogging()' -Tag 'EnableDscLogging' {
     BeforeEach {
         $previousTraceLevel = $env:DSC_TRACE_LEVEL

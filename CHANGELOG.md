@@ -26,7 +26,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     each module that calls it. `Test()` names each property that is not in
     the desired state as an information message
     ([issue #75](https://github.com/dsccommunity/DscResource.Base/issues/75)).
+  - Add `GetSetResult()` for the static `Set()` methods of _Microsoft DSC_.
+    It returns the state after the change and the names of the changed
+    properties. For what-if it returns the predicted state without calling
+    `Modify()`. Override `GetPredictedState()` if a change has effects
+    that `ResourceBase` can't know
+    ([issue #74](https://github.com/dsccommunity/DscResource.Base/issues/74)).
+- Private functions
+  - Add `New-DscResultTuple` to create a tuple with the type of the
+    resource class.
 - Wiki
+  - Show how to return a result from the static `Set()` methods and how to
+    predict the state for what-if.
   - Show how to register a resource and export it with PowerShell or
     `dsc`. Explain how the PowerShell adapter calls the static `Export()`
     methods, which properties to pass to `NewExportInstance()` and how to

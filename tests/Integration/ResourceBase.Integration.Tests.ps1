@@ -101,6 +101,47 @@ Describe 'ResourceBase' {
             }
         }
 
+        Context 'When predicting the result of Set() for what-if' {
+            It 'Should report the same state and changed properties as the change' {
+                $resource.Value = 5
+                $resource.Hidden = $false
+
+                $predicted = $resource.GetSetResult($true)
+
+                $resource.WriteCount | Should-Be -Expected 0
+                $storedSettings.Web.Retries.Value | Should-Be -Expected 0
+
+                $actual = $resource.GetSetResult($false)
+
+                $resource.WriteCount | Should-Be -Expected 1
+                $predicted.Item2 | Should-BeCollection -Expected @('Hidden', 'Value')
+                $actual.Item2 | Should-BeCollection -Expected @('Hidden', 'Value')
+
+                foreach ($name in @('Group', 'Name', 'Value', 'Enabled', 'Hidden', 'DisplayName'))
+                {
+                    $predicted.Item1.$name | Should-Be -Expected $actual.Item1.$name
+                }
+
+                $predicted.Item1.Ensure.ToString() | Should-Be -Expected 'Present'
+                $predicted.Item1.Reasons.Length | Should-Be -Expected 0
+                $actual.Item1.Reasons.Length | Should-Be -Expected 0
+            }
+
+            It 'Should predict only the keys and Ensure for a setting that would be removed' {
+                $resource.Ensure = 'Absent'
+
+                $predicted = $resource.GetSetResult($true)
+
+                $resource.WriteCount | Should-Be -Expected 0
+                $storedSettings.Web.ContainsKey('Retries') | Should-BeTrue
+                $predicted.Item1.Group | Should-Be -Expected 'Web'
+                $predicted.Item1.Name | Should-Be -Expected 'Retries'
+                $predicted.Item1.Value | Should-BeNull
+                $predicted.Item1.Ensure.ToString() | Should-Be -Expected 'Absent'
+                $predicted.Item2 | Should-BeCollection -Expected @('Ensure')
+            }
+        }
+
         Context 'When the current value matches the desired value' {
             It 'Should return true from Test() without writing the setting' {
                 $resource.Value = 0
@@ -619,6 +660,61 @@ Describe 'ResourceBase' {
                 Test-Path -Path $targetPath | Should-BeFalse
                 $file.Get()._exist | Should-BeFalse
                 $file.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When calling the static Set() methods' {
+            It 'Should predict a new file for what-if without creating it' {
+                $file.Content = 'Hello'
+
+                $result = $fileType::Set($file, $true)
+
+                $result.Item1._exist | Should-BeTrue
+                $result.Item1.Content | Should-Be -Expected 'Hello'
+                $result.Item2 | Should-BeCollection -Expected @('_exist', 'Content')
+                Test-Path -Path $targetPath | Should-BeFalse
+            }
+
+            It 'Should report the same result for what-if as for the change' {
+                Set-Content -Path $targetPath -Value 'Hello' -NoNewline
+                $file.Content = 'Updated'
+
+                $predicted = $fileType::Set($file, $true)
+
+                Get-Content -Path $targetPath -Raw | Should-Be -Expected 'Hello'
+
+                $actual = $fileType::Set($file)
+
+                Get-Content -Path $targetPath -Raw | Should-Be -Expected 'Updated'
+                $predicted.Item2 | Should-BeCollection -Expected @('Content')
+                $actual.Item2 | Should-BeCollection -Expected @('Content')
+
+                foreach ($name in @('Path', 'Content', '_exist'))
+                {
+                    $predicted.Item1.$name | Should-Be -Expected $actual.Item1.$name
+                }
+
+                $fileType::Set($file).Item2.Count | Should-Be -Expected 0
+            }
+
+            It 'Should predict only the key and _exist for a file that what-if would remove' {
+                Set-Content -Path $targetPath -Value 'Hello' -NoNewline
+                $file._exist = $false
+
+                $predicted = $fileType::Set($file, $true)
+
+                Test-Path -Path $targetPath | Should-BeTrue
+                $predicted.Item1.Path | Should-Be -Expected $targetPath
+                $predicted.Item1.Content | Should-BeNull
+                $predicted.Item1._exist | Should-BeFalse
+                $predicted.Item2 | Should-BeCollection -Expected @('_exist')
+
+                $actual = $fileType::Set($file)
+
+                Test-Path -Path $targetPath | Should-BeFalse
+                $actual.Item1.Content | Should-BeNull
+                $actual.Item1._exist | Should-BeFalse
+                $actual.Item2 | Should-BeCollection -Expected @('_exist')
             }
         }
     }
