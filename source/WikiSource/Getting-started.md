@@ -355,7 +355,8 @@ class MyDscResource : ResourceBase
 
 The two methods you must implement which are `GetCurrentState()` and `Modify()`.
 There are two optional methods which you may use these are `AssertProperties()` and
-`NormalizeProperties()`.
+`NormalizeProperties()`. For _Microsoft DSC_, `GetSetResult()` returns the
+result of the static `Set()` methods, with what-if.
 
 ### GetCurrentState
 
@@ -405,6 +406,73 @@ Example uses:
 
 - Formatting a file path
 - Formatting a URL
+
+### GetSetResult
+
+A resource can declare static `Set()` methods that return the state after
+the change and the names of the properties that changed. The overload with
+a second parameter supports what-if. Call `GetSetResult()` from both:
+
+```powershell
+static [System.Tuple[MyDscResource, System.String[]]] Set([MyDscResource] $instance)
+{
+    return $instance.GetSetResult($false)
+}
+
+static [System.Tuple[MyDscResource, System.String[]]] Set(
+    [MyDscResource] $instance,
+    [System.Boolean] $whatIf
+)
+{
+    return $instance.GetSetResult($whatIf)
+}
+```
+
+- `GetSetResult($false)` calls `Set()` and then `Get()`. It returns the
+  state that the system reports after the change.
+- `GetSetResult($true)` calls `Get()` and never `Modify()`. It returns the
+  predicted state: the current state with the desired value of each
+  property that differs.
+- The list of names is sorted. It's empty if nothing changes.
+- For an object that is removed, the predicted state holds only the key
+  properties with `_exist` set to `$false`, or `Ensure` set to `Absent`.
+
+Keep the instance method `Set()`. PSDSC and the current PowerShell
+adapters call it.
+
+> [!NOTE]
+> The PowerShell adapters don't call the static `Set()` methods yet. Until
+> they do, `dsc config set --what-if` doesn't use the prediction of the
+> resource. Don't add a method named `WhatIf`. The adapter
+> reports the what-if capability if it finds that name, but never calls
+> the method.
+
+### GetPredictedState
+
+`GetSetResult($true)` calls this method to predict the state for what-if.
+Override it if a change has effects that `ResourceBase` can't know, such
+as a value that the system assigns. The parameter `$currentState` is the
+result of `Get()`. The parameter `$differences` holds a hashtable with
+`Property`, `ExpectedValue` and `ActualValue` for each property that isn't
+in the desired state.
+
+```powershell
+hidden [ResourceBase] GetPredictedState(
+    [ResourceBase] $currentState,
+    [System.Collections.Hashtable[]] $differences
+)
+{
+    $predictedState = ([ResourceBase] $this).GetPredictedState($currentState, $differences)
+
+    if ($differences.Where({ $_.Property -eq 'Version' }))
+    {
+        # The service sets the date of each new version.
+        $predictedState.ModifiedDate = Get-Date
+    }
+
+    return $predictedState
+}
+```
 
 ## Localization
 

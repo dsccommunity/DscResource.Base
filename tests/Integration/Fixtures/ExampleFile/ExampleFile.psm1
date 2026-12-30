@@ -32,6 +32,16 @@ class ExampleFile : ResourceBase
         ([ResourceBase] $this).Set()
     }
 
+    static [System.Tuple[ExampleFile, System.String[]]] Set([ExampleFile] $instance)
+    {
+        return $instance.GetSetResult($false)
+    }
+
+    static [System.Tuple[ExampleFile, System.String[]]] Set([ExampleFile] $instance, [System.Boolean] $whatIf)
+    {
+        return $instance.GetSetResult($whatIf)
+    }
+
     hidden [void] SetHandlesExist()
     {
         # The PowerShell adapter looks for this method by name and never calls it.

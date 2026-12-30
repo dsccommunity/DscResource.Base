@@ -20,4 +20,5 @@ ConvertFrom-StringData @'
     New_ExportInstance_MissingProperty = Cannot export resource '{1}'. Required data is missing for {0}. (RB0016)
     PropertyNotInDesiredState = The property '{0}' of resource '{1}' is not in the desired state. (RB0017)
     SetPropertyWithoutValue = The property '{0}' will be set. (RB0018)
+    PredictDesiredState = Predicting the state of resource '{0}' without changing it. (RB0019)
 '@
