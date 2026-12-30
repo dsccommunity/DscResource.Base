@@ -59,6 +59,9 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Logging' -Skip:(
 
             $LASTEXITCODE | Should-Be -Expected 0 -Because ($output -join [System.Environment]::NewLine)
 
+            # Show the trace in the log of the pipeline, so it can be confirmed visually.
+            Write-Host -Object ('> dsc {0} config {1}' -f ($arguments -join ' '), $Operation)
+
             # dsc writes each trace message to the error stream as one line of JSON.
             foreach ($line in $output)
             {
@@ -69,7 +72,11 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Logging' -Skip:(
 
                 $trace = $line.ToString() | ConvertFrom-Json -ErrorAction 'Stop'
 
-                '{0}: {1}' -f $trace.level, ($trace.fields.message -replace '^PID \d+: ')
+                $message = '{0}: {1}' -f $trace.level, ($trace.fields.message -replace '^PID \d+: ')
+
+                Write-Host -Object ('  {0}' -f $message)
+
+                $message
             }
         }
     }
@@ -82,7 +89,10 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Logging' -Skip:(
         It 'Should not show any message of the resource' {
             $messages = Get-DscTraceMessage -Operation 'test'
 
-            $messages | Should-All { $_ | Should-NotMatchString -Expected '\((RB|ES)\d{4}\)' }
+            # dsc can show no message at all, and Should-All fails on an empty collection.
+            $resourceMessages = @($messages | Where-Object -FilterScript { $_ -match '\((RB|ES)\d{4}\)' })
+
+            $resourceMessages.Count | Should-Be -Expected 0 -Because ($resourceMessages -join [System.Environment]::NewLine)
         }
     }
 
