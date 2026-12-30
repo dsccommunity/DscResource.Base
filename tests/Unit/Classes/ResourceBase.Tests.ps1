@@ -2014,6 +2014,55 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
                 $script:getMethodCallCount | Should-Be -Expected 1
             }
         }
+
+        Context 'When Microsoft DSC runs the resource' {
+            BeforeAll {
+                Mock -CommandName Write-Information
+            }
+
+            BeforeEach {
+                $previousTraceLevel = $env:DSC_TRACE_LEVEL
+                $env:DSC_TRACE_LEVEL = 'info'
+            }
+
+            AfterEach {
+                $env:DSC_TRACE_LEVEL = $previousTraceLevel
+            }
+
+            It 'Should name the property that is not in the desired state without its value' {
+                InModuleScope -ScriptBlock {
+                    $mockResourceBaseInstance.Test() | Should-BeFalse
+                }
+
+                Should-Invoke -CommandName Write-Information -Exactly -Times 1 -Scope It
+                Should-Invoke -CommandName Write-Information -Exactly -Times 1 -Scope It -ParameterFilter {
+                    $MessageData -eq "The property 'MyResourceProperty2' of resource 'MyMockResource' is not in the desired state. (RB0017)"
+                }
+            }
+        }
+
+        Context 'When Microsoft DSC does not run the resource' {
+            BeforeAll {
+                Mock -CommandName Write-Information
+            }
+
+            BeforeEach {
+                $previousTraceLevel = $env:DSC_TRACE_LEVEL
+                $env:DSC_TRACE_LEVEL = $null
+            }
+
+            AfterEach {
+                $env:DSC_TRACE_LEVEL = $previousTraceLevel
+            }
+
+            It 'Should not write an information message' {
+                InModuleScope -ScriptBlock {
+                    $mockResourceBaseInstance.Test() | Should-BeFalse
+                }
+
+                Should-NotInvoke -CommandName Write-Information -Scope It
+            }
+        }
     }
 }
 
@@ -2151,6 +2200,138 @@ $script:mockResourceBaseInstance = [MyMockResource]::new()
                 $script:modifyMethodCallCount | Should-Be -Expected 1
             }
         }
+
+        Context 'When Microsoft DSC runs the resource' {
+            BeforeAll {
+                Mock -CommandName Write-Verbose
+            }
+
+            BeforeEach {
+                $previousTraceLevel = $env:DSC_TRACE_LEVEL
+                $env:DSC_TRACE_LEVEL = 'debug'
+            }
+
+            AfterEach {
+                $env:DSC_TRACE_LEVEL = $previousTraceLevel
+            }
+
+            It 'Should name the property to set without its value' {
+                InModuleScope -ScriptBlock {
+                    $mockResourceBaseInstance.Set()
+                }
+
+                Should-Invoke -CommandName Write-Verbose -Exactly -Times 1 -Scope It -ParameterFilter {
+                    $Message -eq "The property 'MyResourceProperty2' will be set. (RB0018)"
+                }
+
+                Should-NotInvoke -CommandName Write-Verbose -Scope It -ParameterFilter {
+                    $Message -match 'MyNewValue1'
+                }
+            }
+        }
+
+        Context 'When Microsoft DSC does not run the resource' {
+            BeforeAll {
+                Mock -CommandName Write-Verbose
+            }
+
+            BeforeEach {
+                $previousTraceLevel = $env:DSC_TRACE_LEVEL
+                $env:DSC_TRACE_LEVEL = $null
+            }
+
+            AfterEach {
+                $env:DSC_TRACE_LEVEL = $previousTraceLevel
+            }
+
+            It 'Should write the property to set with its value' {
+                InModuleScope -ScriptBlock {
+                    $mockResourceBaseInstance.Set()
+                }
+
+                Should-Invoke -CommandName Write-Verbose -Exactly -Times 1 -Scope It -ParameterFilter {
+                    $Message -eq "The property 'MyResourceProperty2' will be set to 'MyNewValue1'. (RB0006)"
+                }
+            }
+        }
+    }
+}
+
+Describe 'ResourceBase\EnableDscLogging()' -Tag 'EnableDscLogging' {
+    BeforeEach {
+        $previousTraceLevel = $env:DSC_TRACE_LEVEL
+
+        # The first module calls the method. The second must keep its preferences.
+        $callingModule = New-Module -Name 'MyMockCallingModule' -ScriptBlock {}
+        $otherModule = New-Module -Name 'MyMockOtherModule' -ScriptBlock {}
+
+        $getPreferences = {
+            @{
+                Verbose = [System.String] $VerbosePreference
+                Debug   = [System.String] $DebugPreference
+            }
+        }
+
+        $previousPreferences = & $callingModule $getPreferences
+    }
+
+    AfterEach {
+        $env:DSC_TRACE_LEVEL = $previousTraceLevel
+    }
+
+    It 'Should turn on verbose <Verbose> and debug <Debug> messages when the trace level is ''<TraceLevel>''' -ForEach @(
+        @{
+            TraceLevel = $null
+            Verbose    = $false
+            Debug      = $false
+        }
+        @{
+            TraceLevel = 'error'
+            Verbose    = $false
+            Debug      = $false
+        }
+        @{
+            TraceLevel = 'warn'
+            Verbose    = $false
+            Debug      = $false
+        }
+        @{
+            TraceLevel = 'info'
+            Verbose    = $false
+            Debug      = $false
+        }
+        @{
+            TraceLevel = 'debug'
+            Verbose    = $true
+            Debug      = $false
+        }
+        @{
+            TraceLevel = 'trace'
+            Verbose    = $true
+            Debug      = $true
+        }
+    ) {
+        $env:DSC_TRACE_LEVEL = $TraceLevel
+
+        InModuleScope -Parameters @{
+            SessionState = $callingModule.SessionState
+        } -ScriptBlock {
+            [ResourceBase]::EnableDscLogging($SessionState)
+        }
+
+        $expectedVerbose = if ($Verbose) { 'Continue' } else { $previousPreferences.Verbose }
+        $expectedDebug = if ($Debug) { 'Continue' } else { $previousPreferences.Debug }
+
+        $preferences = & $callingModule $getPreferences
+        $preferences.Verbose | Should-Be -Expected $expectedVerbose
+        $preferences.Debug | Should-Be -Expected $expectedDebug
+
+        $otherPreferences = & $otherModule $getPreferences
+        $otherPreferences.Verbose | Should-Be -Expected $previousPreferences.Verbose
+        $otherPreferences.Debug | Should-Be -Expected $previousPreferences.Debug
+
+        [System.String] $global:VerbosePreference | Should-Be -Expected $previousPreferences.Verbose
+        [System.String] $global:DebugPreference | Should-Be -Expected $previousPreferences.Debug
     }
 }
 

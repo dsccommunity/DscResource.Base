@@ -442,3 +442,47 @@ ConvertFrom-StringData @'
     MyLocalizedStringKey = This is a localized string with a passed in value '{0}'. (MD0001)
 '@
 ```
+
+## Messages in Microsoft DSC
+
+_Microsoft DSC_ shows the messages of a resource at the trace level you
+pass to `dsc --trace-level`. The PowerShell adapters turn off verbose and
+debug messages, so `Write-Verbose` and `Write-Debug` don't reach `dsc` by
+default. Add this line to the module file, after the `using module`
+statement:
+
+```powershell
+[ResourceBase]::EnableDscLogging($ExecutionContext.SessionState)
+```
+
+`dsc` sets the environment variable `DSC_TRACE_LEVEL` for each process it
+starts. The method reads it and turns on verbose messages for `debug`, and
+both verbose and debug messages for `trace`. It only changes the module
+that calls it, including the functions outside the class. Without
+`DSC_TRACE_LEVEL` nothing changes, so direct calls and PSDSC show the same
+messages as before.
+
+Use the command that matches the trace level you want:
+
+| Command in the resource               | Trace level              | Exit code |
+|---------------------------------------|--------------------------|-----------|
+| `Write-Debug`                         | `TRACE`                  | 0         |
+| `Write-Verbose`                       | `DEBUG`                  | 0         |
+| `Write-Information`, `Write-Host`     | `INFO`                   | 0         |
+| `Write-Warning`                       | `WARN`, shown by default | 0         |
+| `Write-Error -ErrorAction 'Continue'` | `ERROR`                  | 0         |
+| `Write-Error`, `throw`                | `ERROR`                  | 2         |
+
+The base class writes its own messages the same way. With `info`, `Test()`
+names each property that isn't in the desired state:
+
+```text
+INFO The property 'StartupType' of resource 'ExampleService' is not in the desired state. (RB0017)
+```
+
+> [!WARNING]
+> Don't write secrets in a message. `dsc` shows a message to everyone who
+> can read its output or logs. A `PSCredential` or `SecureString` only
+> shows its type name, but a secret in a `[System.String]` property is
+> written as is. For that reason the base class names a changed property
+> without its value when `dsc` runs the resource.
