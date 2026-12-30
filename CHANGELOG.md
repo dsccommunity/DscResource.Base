@@ -32,12 +32,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `Modify()`. Override `GetPredictedState()` if a change has effects
     that `ResourceBase` can't know
     ([issue #74](https://github.com/dsccommunity/DscResource.Base/issues/74)).
+  - Support the canonical _Microsoft DSC_ property `_purge` for the lists
+    that a resource names in `PurgeProperties`. Without a purge, entries
+    that the configuration doesn't list are ignored. With `_purge` set to
+    `$true` they are removed. `_purge` itself is never compared, passed to
+    `Modify()` or returned from `Get()`. Add `GetListChange()` to get the
+    entries that `Modify()` must add and remove
+    ([issue #70](https://github.com/dsccommunity/DscResource.Base/issues/70)).
 - Private functions
   - Add `New-DscResultTuple` to create a tuple with the type of the
     resource class.
 - Wiki
   - Show how to return a result from the static `Set()` methods and how to
     predict the state for what-if.
+  - Show how to add `_purge` to a resource that manages a list and how to
+    use `GetListChange()` in `Modify()`.
   - Show how to register a resource and export it with PowerShell or
     `dsc`. Explain how the PowerShell adapter calls the static `Export()`
     methods, which properties to pass to `NewExportInstance()` and how to

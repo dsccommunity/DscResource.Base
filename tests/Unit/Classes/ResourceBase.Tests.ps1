@@ -2448,6 +2448,276 @@ $script:mockSetResourceType = [MyMockSetResource]
     }
 }
 
+Describe 'ResourceBase\PurgeProperties' -Tag 'Purge' {
+    BeforeAll {
+        Mock -CommandName Get-ClassName -MockWith {
+            # Only return localized strings for this class name.
+            @('ResourceBase')
+        }
+
+        $inModuleScopeScriptBlock = @'
+using module DscResource.Base
+
+class MyMockPurge : ResourceBase
+{
+    [DscProperty(Key)]
+    [System.String]
+    $MyResourceKeyProperty1
+
+    [DscProperty()]
+    [System.String[]]
+    $Members
+
+    [DscProperty()]
+    [System.String[]]
+    $Owners
+
+    [DscProperty()]
+    [Nullable[System.Boolean]]
+    $_purge
+
+    hidden [System.String[]] $CurrentMembers = @('alice', 'bob', 'mallory')
+    hidden [System.String[]] $CurrentOwners = @('root', 'admin')
+    hidden [System.Boolean] $ReturnPurge
+    hidden [System.Collections.Hashtable[]] $ModifyCalls = @()
+    hidden [System.Collections.Hashtable] $LastChange
+
+    MyMockPurge ()
+    {
+        $this.PurgeProperties = @('Members')
+    }
+
+    hidden [System.Collections.Hashtable] GetCurrentState([System.Collections.Hashtable] $properties)
+    {
+        $currentState = @{
+            MyResourceKeyProperty1 = $properties.MyResourceKeyProperty1
+            Members                = $this.CurrentMembers
+            Owners                 = $this.CurrentOwners
+        }
+
+        if ($this.ReturnPurge)
+        {
+            $currentState._purge = $true
+        }
+
+        return $currentState
+    }
+
+    hidden [void] Modify([System.Collections.Hashtable] $properties)
+    {
+        $this.ModifyCalls += $properties
+
+        if ($properties.ContainsKey('Members'))
+        {
+            $this.LastChange = $this.GetListChange('Members')
+            $kept = @($this.CurrentMembers).Where({ $_ -and $_ -notin $this.LastChange.Remove })
+            $this.CurrentMembers = @($kept) + $this.LastChange.Add
+        }
+    }
+}
+
+$script:mockPurgeType = [MyMockPurge]
+'@
+
+        InModuleScope -ScriptBlock ([Scriptblock]::Create($inModuleScopeScriptBlock))
+    }
+
+    BeforeEach {
+        InModuleScope -ScriptBlock {
+            $script:mockResourceBaseInstance = @{
+                MyResourceKeyProperty1 = 'MyValue1'
+            } -as $mockPurgeType
+        }
+    }
+
+    Context 'When _purge is not set' {
+        It 'Should ignore entries that are not in the desired list' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @('bob', 'alice')
+
+                $mockResourceBaseInstance.Test() | Should-BeTrue
+                Should-BeFalsy -Actual $mockResourceBaseInstance.PropertiesNotInDesiredState
+            }
+        }
+
+        It 'Should report the current list with the missing entry as the expected value' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @('alice', 'carol')
+
+                $mockResourceBaseInstance.Test() | Should-BeFalse
+
+                $difference = $mockResourceBaseInstance.PropertiesNotInDesiredState
+                $difference | Should-BeCollection -Count 1
+                $difference[0].Property | Should-Be -Expected 'Members'
+                Should-HaveType -Actual $difference[0].ExpectedValue -Expected ([System.String[]])
+                $difference[0].ExpectedValue | Should-BeCollection -Expected @('alice', 'bob', 'mallory', 'carol')
+                $difference[0].ActualValue | Should-BeCollection -Expected @('alice', 'bob', 'mallory')
+            }
+        }
+
+        It 'Should add the missing entry and call Modify() only once' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @('alice', 'carol')
+
+                $mockResourceBaseInstance.Set()
+                $mockResourceBaseInstance.Set()
+
+                $mockResourceBaseInstance.ModifyCalls | Should-BeCollection -Count 1
+                $mockResourceBaseInstance.ModifyCalls[0].Keys | Should-BeCollection -Expected @('Members')
+                $mockResourceBaseInstance.LastChange.Add | Should-BeCollection -Expected @('carol')
+                $mockResourceBaseInstance.LastChange.Remove | Should-BeCollection -Count 0
+                $mockResourceBaseInstance.CurrentMembers | Should-BeCollection -Expected @('alice', 'bob', 'mallory', 'carol')
+            }
+        }
+
+        It 'Should add entries to a list that the current state leaves out' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.CurrentMembers = $null
+                $mockResourceBaseInstance.Members = @('alice')
+
+                $mockResourceBaseInstance.Set()
+
+                $mockResourceBaseInstance.LastChange.Add | Should-BeCollection -Expected @('alice')
+                $mockResourceBaseInstance.CurrentMembers | Should-BeCollection -Expected @('alice')
+            }
+        }
+
+        It 'Should keep every entry if the desired list is empty' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @()
+
+                $mockResourceBaseInstance.Test() | Should-BeTrue
+            }
+        }
+
+        It 'Should not compare a list that is excluded' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.ExcludeDscProperties = @('Members')
+                $mockResourceBaseInstance.Members = @('carol')
+
+                $mockResourceBaseInstance.Test() | Should-BeTrue
+            }
+        }
+
+        It 'Should compare every entry of a list that is not in PurgeProperties' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Owners = @('admin')
+
+                $mockResourceBaseInstance.Test() | Should-BeFalse
+                $mockResourceBaseInstance.PropertiesNotInDesiredState[0].ExpectedValue | Should-BeCollection -Expected @('admin')
+            }
+        }
+    }
+
+    Context 'When _purge is $false' {
+        It 'Should ignore entries that are not in the desired list' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @('alice')
+                $mockResourceBaseInstance._purge = $false
+
+                $mockResourceBaseInstance.Test() | Should-BeTrue
+            }
+        }
+    }
+
+    Context 'When _purge is $true' {
+        BeforeEach {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance._purge = $true
+            }
+        }
+
+        It 'Should not report a difference for _purge alone' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Test() | Should-BeTrue
+            }
+        }
+
+        It 'Should ignore the order of the entries' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @('mallory', 'bob', 'alice')
+
+                $mockResourceBaseInstance.Test() | Should-BeTrue
+            }
+        }
+
+        It 'Should remove the extra entries and pass only the list to Modify()' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @('alice', 'carol')
+
+                $mockResourceBaseInstance.Set()
+                $mockResourceBaseInstance.Set()
+
+                $mockResourceBaseInstance.ModifyCalls | Should-BeCollection -Count 1
+                $mockResourceBaseInstance.ModifyCalls[0].Keys | Should-BeCollection -Expected @('Members')
+                $mockResourceBaseInstance.ModifyCalls[0].Members | Should-BeCollection -Expected @('alice', 'carol')
+                $mockResourceBaseInstance.LastChange.Add | Should-BeCollection -Expected @('carol')
+                $mockResourceBaseInstance.LastChange.Remove | Should-BeCollection -Expected @('bob', 'mallory')
+                $mockResourceBaseInstance.CurrentMembers | Should-BeCollection -Expected @('alice', 'carol')
+            }
+        }
+
+        It 'Should remove every entry if the desired list is empty' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @()
+
+                $mockResourceBaseInstance.Set()
+
+                $mockResourceBaseInstance.LastChange.Remove | Should-BeCollection -Expected @('alice', 'bob', 'mallory')
+                $mockResourceBaseInstance.CurrentMembers | Should-BeCollection -Count 0
+                $mockResourceBaseInstance.Test() | Should-BeTrue
+            }
+        }
+
+        It 'Should not return _purge from Get()' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.ReturnPurge = $true
+
+                $result = $mockResourceBaseInstance.Get()
+
+                Should-BeNull -Actual $result._purge
+                $mockResourceBaseInstance._purge | Should-BeTrue
+            }
+        }
+    }
+
+    Context 'When calling GetListChange()' {
+        It 'Should return empty lists before the state is compared' {
+            InModuleScope -ScriptBlock {
+                $result = $mockResourceBaseInstance.GetListChange('Members')
+
+                $result.Add | Should-BeCollection -Count 0
+                $result.Remove | Should-BeCollection -Count 0
+            }
+        }
+
+        It 'Should return empty lists for a list that is in the desired state' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Members = @('alice')
+                $mockResourceBaseInstance.Owners = @('admin')
+
+                $null = $mockResourceBaseInstance.Test()
+                $result = $mockResourceBaseInstance.GetListChange('Members')
+
+                $result.Add | Should-BeCollection -Count 0
+                $result.Remove | Should-BeCollection -Count 0
+            }
+        }
+
+        It 'Should return the entries to add and remove for a list that is not in PurgeProperties' {
+            InModuleScope -ScriptBlock {
+                $mockResourceBaseInstance.Owners = @('admin', 'operator')
+
+                $null = $mockResourceBaseInstance.Test()
+                $result = $mockResourceBaseInstance.GetListChange('Owners')
+
+                $result.Add | Should-BeCollection -Expected @('operator')
+                $result.Remove | Should-BeCollection -Expected @('root')
+            }
+        }
+    }
+}
+
 Describe 'ResourceBase\GetPredictedState()' -Tag 'GetPredictedState' {
     BeforeAll {
         Mock -CommandName Get-ClassName -MockWith {

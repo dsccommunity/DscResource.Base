@@ -241,6 +241,86 @@ resources:
       _exist: false
 ```
 
+### \_purge
+
+_Microsoft DSC_ uses the canonical property `_purge` for a resource that
+manages a list, such as the members of a group. It says what happens to
+entries that exist on the system but aren't in the configuration.
+
+| `_purge`              | Entries that the configuration doesn't list |
+| --------------------- | ------------------------------------------- |
+| `true`                | Removed                                     |
+| `false`, or left out  | Ignored                                     |
+
+Declare the property and name the lists it applies to in the constructor:
+
+```powershell
+[DscProperty()]
+[System.String[]]
+$Members
+
+# Applies to Members.
+[DscProperty()]
+[Nullable[System.Boolean]]
+$_purge
+
+MyDscResource () : base ($PSScriptRoot)
+{
+    $this.PurgeProperties = @('Members')
+}
+```
+
+Keep the name in lowercase with the leading underscore. Don't make the
+property mandatory and don't give it a default value.
+
+The base class then does the following:
+
+- It never compares `_purge`, never passes it to `Modify()` and never
+  returns it from `Get()`.
+- Without a purge, a list differs only if it lacks an entry of the
+  configuration. An empty list changes nothing.
+- With a purge, an entry that the configuration doesn't list is a
+  difference too. An empty list removes every entry.
+- The order of the entries never matters.
+
+In `Modify()`, call [`GetListChange()`](#getlistchange) to get the entries
+to add and to remove:
+
+```powershell
+hidden [void] Modify([System.Collections.Hashtable] $properties)
+{
+    if ($properties.ContainsKey('Members'))
+    {
+        $change = $this.GetListChange('Members')
+
+        foreach ($member in $change.Add)
+        {
+            # Add the member.
+        }
+
+        foreach ($member in $change.Remove)
+        {
+            # Remove the member.
+        }
+    }
+}
+```
+
+`_purge` works for lists of simple values, such as strings and numbers. A
+list that isn't in `PurgeProperties` is compared as before: every entry
+must match. Say in the documentation of your resource which properties
+`_purge` applies to.
+
+> [!NOTE]
+> The name `_purge` comes from _Microsoft DSC_, but the base class does the
+> work inside the resource. A PSDSC configuration can set `_purge` like any
+> other property.
+
+> [!NOTE]
+> `dsc config test` can list `_purge` under `differingProperties` for a
+> resource that is in the desired state. _Microsoft DSC_ builds that list
+> itself. Read `inDesiredState` for the result of the resource.
+
 ### Reasons
 
 The base class will populate the `Reasons` property if the actual state does not
@@ -315,6 +395,18 @@ This is in the format of a list of strings.
     }
 ```
 
+#### PurgeProperties
+
+`PurgeProperties` names the list properties that the canonical property
+[`_purge`](#_purge) applies to. This is in the format of a list of strings.
+
+```powershell
+MyDscResource () : base ($PSScriptRoot)
+{
+    $this.PurgeProperties = @('Members')
+}
+```
+
 #### FeatureOptionalEnums
 
 `FeatureOptionalEnums` when enabled will allow the use of Enums for optional
@@ -356,7 +448,8 @@ class MyDscResource : ResourceBase
 The two methods you must implement which are `GetCurrentState()` and `Modify()`.
 There are two optional methods which you may use these are `AssertProperties()` and
 `NormalizeProperties()`. For _Microsoft DSC_, `GetSetResult()` returns the
-result of the static `Set()` methods, with what-if.
+result of the static `Set()` methods, with what-if. `GetListChange()`
+returns the entries to add to and remove from a list.
 
 ### GetCurrentState
 
@@ -406,6 +499,23 @@ Example uses:
 
 - Formatting a file path
 - Formatting a URL
+
+### GetListChange
+
+Call this method in `Modify()` with the name of a list property. It
+returns a hashtable with two lists:
+
+- `Add` holds the entries that the system lacks.
+- `Remove` holds the entries that the system must lose.
+
+Both are empty if the list is in the desired state. For a property in
+`PurgeProperties`, `Remove` is empty unless the configuration sets
+[`_purge`](#_purge) to `true`. The method also works for a list that isn't
+in `PurgeProperties`.
+
+```powershell
+$change = $this.GetListChange('Members')
+```
 
 ### GetSetResult
 
