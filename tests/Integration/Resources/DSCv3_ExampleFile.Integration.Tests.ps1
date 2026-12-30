@@ -73,12 +73,27 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Exist' -Skip:($P
 
         It 'Should remove the file and report that it no longer exists' {
             $document = Invoke-DscConfigSet -Property @{
-                path   = $filePath
-                _exist = $false
+                path    = $filePath
+                content = 'Ignored when removing'
+                _exist  = $false
             }
 
             Test-Path -Path $filePath | Should-BeFalse
             $document.results[0].result.beforeState._exist | Should-BeTrue
+            $document.results[0].result.afterState._exist | Should-BeFalse
+        }
+    }
+
+    Context 'When the file is missing and the configuration sets _exist to false with content' {
+        It 'Should keep the file absent without creating it' {
+            $document = Invoke-DscConfigSet -Property @{
+                path    = $filePath
+                content = 'Should not be written'
+                _exist  = $false
+            }
+
+            Test-Path -Path $filePath | Should-BeFalse
+            $document.results[0].result.beforeState._exist | Should-BeFalse
             $document.results[0].result.afterState._exist | Should-BeFalse
         }
     }

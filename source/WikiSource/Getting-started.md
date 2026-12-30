@@ -146,10 +146,17 @@ hidden [void] SetHandlesExist()
 
 #### Example that creates and removes a file
 
-`Modify()` receives the properties that are not in the desired state, each with
-its desired value. `_exist` is only included when it differs from the current
-state: `$false` means remove the object, `$true` means create it. Check for
-`$false` first and remove the object. Otherwise create or update it.
+`Modify()` receives the desired value of each enforced property that differs
+from the current state. If `_exist` is `$false` in those changes, remove the
+object. Otherwise create or update it.
+
+When the configuration requests `_exist = $false`, the base class compares
+only `_exist`. If the object is already absent, `Modify()` is skipped. If it
+exists, `Modify()` receives only `_exist = $false`. You can leave `Content`
+and the other properties in place in `NormalizeProperties()`.
+
+If the resource excludes `_exist` from comparison, the base class continues
+to compare the other enforced properties.
 
 <!-- markdownlint-disable MD013 -->
 
@@ -188,15 +195,6 @@ class ExampleFile : ResourceBase
     hidden [void] SetHandlesExist()
     {
         # The PowerShell adapter looks for this method by name and never calls it.
-    }
-
-    hidden [void] NormalizeProperties([System.Collections.Hashtable] $properties)
-    {
-        # A removed file has no content to compare.
-        if (-not $properties._exist)
-        {
-            $properties.Remove('Content')
-        }
     }
 
     hidden [System.Collections.Hashtable] GetCurrentState(
