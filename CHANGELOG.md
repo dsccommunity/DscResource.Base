@@ -46,7 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Show how to return a result from the static `Set()` methods and how to
     predict the state for what-if.
   - Show how to add `_purge` to a resource that manages a list and how to
-    use `GetListChange()` in `Modify()`.
+    use `GetListChange()` in `Modify()`. Compare `Members` and `_purge`
+    with `Members`, `MembersToInclude` and `MembersToExclude`.
   - Show how to register a resource and export it with PowerShell or
     `dsc`. Explain how the PowerShell adapter calls the static `Export()`
     methods, which properties to pass to `NewExportInstance()` and how to

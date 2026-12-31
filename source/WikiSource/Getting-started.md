@@ -306,6 +306,75 @@ hidden [void] Modify([System.Collections.Hashtable] $properties)
 }
 ```
 
+#### Members, MembersToInclude and MembersToExclude
+
+Many PSDSC resources manage a list with three properties: `Members`,
+`MembersToInclude` and `MembersToExclude`. With `Members` in
+`PurgeProperties`, `Members` and `_purge` replace the first two:
+
+<!-- markdownlint-disable MD013 - Table -->
+
+| Classic properties                    | With `_purge`                                 |
+| ------------------------------------- | --------------------------------------------- |
+| `MembersToInclude` (at least these)   | `Members`, with `_purge` left out or `false`  |
+| `Members` (only these, remove others) | `Members`, with `_purge` set to `true`        |
+| `MembersToExclude` (never these)      | Unchanged, still a property of its own        |
+
+<!-- markdownlint-enable MD013 -->
+
+This configuration adds `alice` and `bob` if they are missing and leaves
+every other member alone, like `MembersToInclude`:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: At least these members
+    type: MyModule/MyDscResource
+    properties:
+      name: Operators
+      members:
+        - alice
+        - bob
+```
+
+This configuration also removes every member other than `alice` and `bob`,
+like the classic `Members`:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Only these members
+    type: MyModule/MyDscResource
+    properties:
+      name: Operators
+      members:
+        - alice
+        - bob
+      _purge: true
+```
+
+`_purge` only says what happens to entries that the configuration doesn't
+list. To remove `mallory` and leave the other members alone, a resource
+still needs a property such as `MembersToExclude`. The base class doesn't
+treat that property differently, so the resource handles it as it does
+without `_purge`:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Never these members
+    type: MyModule/MyDscResource
+    properties:
+      name: Operators
+      membersToExclude:
+        - mallory
+```
+
+> [!IMPORTANT]
+> Adding `Members` to `PurgeProperties` in an existing resource changes
+> what `Members` means when `_purge` is left out, from "only these" to "at
+> least these". That is a breaking change for the resource.
+
 `_purge` works for lists of simple values, such as strings and numbers. A
 list that isn't in `PurgeProperties` is compared as before: every entry
 must match. Say in the documentation of your resource which properties
