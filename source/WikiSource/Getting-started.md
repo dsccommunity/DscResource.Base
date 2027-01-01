@@ -380,10 +380,11 @@ list that isn't in `PurgeProperties` is compared as before: every entry
 must match. Say in the documentation of your resource which properties
 `_purge` applies to.
 
-> [!NOTE]
-> The name `_purge` comes from _Microsoft DSC_, but the base class does the
-> work inside the resource. A PSDSC configuration can set `_purge` like any
-> other property.
+> [!IMPORTANT]
+> `_purge` is part of the _Microsoft DSC_ schema and, like `_exist`, is
+> only supported with _Microsoft DSC_. It isn't supported with PowerShell
+> DSC (PSDSC). A resource that must also work with PSDSC keeps `Members`,
+> `MembersToInclude` and `MembersToExclude` instead.
 
 > [!NOTE]
 > `dsc config test` can list `_purge` under `differingProperties` for a
