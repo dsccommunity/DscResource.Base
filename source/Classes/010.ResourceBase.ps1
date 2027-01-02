@@ -497,7 +497,8 @@ class ResourceBase
     {
         # $this.CachedDesiredState was set by the Get() method.
         $desiredState = $this.CachedDesiredState
-        $excludedProperties = @(($excludeProperties + $this.ExcludeDscProperties) | Sort-Object -Unique)
+        # _purge changes how lists are compared. It is never a state of its own.
+        $excludedProperties = @(($excludeProperties + $this.ExcludeDscProperties + '_purge') | Sort-Object -Unique)
 
         # Narrow the comparison without changing the cached properties.
         if ($desiredState.ContainsKey('_exist') -and -not $desiredState._exist -and '_exist' -notin $excludedProperties)
@@ -507,14 +508,14 @@ class ResourceBase
             }
         }
 
-        $desiredState = $desiredState.Clone()
-
-        # _purge changes how lists are compared. It is never a state of its own.
         $purge = $desiredState['_purge'] -eq $true
-        $desiredState.Remove('_purge')
 
-        if (-not $purge)
+        # A resource opts in by naming one or more lists in PurgeProperties.
+        if (-not $purge -and ($null -ne $this.PurgeProperties -and $this.PurgeProperties.Count -gt 0))
         {
+            # Change a copy, so that the cached properties keep the desired lists.
+            $desiredState = $desiredState.Clone()
+
             foreach ($name in $this.PurgeProperties)
             {
                 if ($desiredState.ContainsKey($name) -and $name -notin $excludedProperties)

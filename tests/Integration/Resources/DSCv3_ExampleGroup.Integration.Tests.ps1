@@ -78,6 +78,63 @@ Describe "$($script:dscResourceFriendlyName)_Integration" -Tag 'Purge' -Skip:($P
         }
     }
 
+    Context 'When the list holds objects of a class' {
+        BeforeEach {
+            $permissionPath = $filePath + '.permissions'
+            Set-Content -Path $permissionPath -Value @('alice=read', 'bob=write', 'mallory=write')
+        }
+
+        It 'Should add a missing permission and keep the others without a purge' {
+            $property = @{
+                path        = $filePath
+                permissions = @(
+                    @{
+                        name   = 'alice'
+                        access = 'read'
+                    }
+                    @{
+                        name   = 'carol'
+                        access = 'read'
+                    }
+                )
+            }
+
+            $null = Invoke-DscConfig -Operation 'set' -Property $property
+
+            Get-Content -Path $permissionPath |
+                Should-BeCollection -Expected @('alice=read', 'bob=write', 'mallory=write', 'carol=read')
+
+            $document = Invoke-DscConfig -Operation 'test' -Property $property
+            $document.results[0].result.inDesiredState | Should-BeTrue
+        }
+
+        It 'Should remove the permissions that are not listed with a purge' {
+            $property = @{
+                path        = $filePath
+                permissions = @(
+                    @{
+                        name   = 'bob'
+                        access = 'write'
+                    }
+                    @{
+                        name   = 'alice'
+                        access = 'read'
+                    }
+                )
+                _purge      = $true
+            }
+
+            $document = Invoke-DscConfig -Operation 'test' -Property $property
+            $document.results[0].result.inDesiredState | Should-BeFalse
+
+            $null = Invoke-DscConfig -Operation 'set' -Property $property
+
+            Get-Content -Path $permissionPath | Should-BeCollection -Expected @('alice=read', 'bob=write')
+
+            $document = Invoke-DscConfig -Operation 'test' -Property $property
+            $document.results[0].result.inDesiredState | Should-BeTrue
+        }
+    }
     Context 'When the configuration sets _purge to true' {
         It 'Should remove the members that are not listed and then be in the desired state' {
             $property = @{

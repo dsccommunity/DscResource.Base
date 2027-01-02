@@ -795,7 +795,83 @@ Describe 'ResourceBase' {
                 Should-BeNull -Actual $group.Get()._purge
             }
         }
-    }
+
+        Context 'When the list holds objects of a class' {
+            BeforeAll {
+                $permissionType = & $groupModule { [ExampleGroupPermission] }
+
+                function New-Permission
+                {
+                    param
+                    (
+                        [Parameter(Mandatory = $true)]
+                        [System.String[]]
+                        $Value
+                    )
+
+                    foreach ($item in $Value)
+                    {
+                        $name, $access = $item -split '=', 2
+
+                        @{
+                            Name   = $name
+                            Access = $access
+                        } -as $permissionType
+                    }
+                }
+            }
+
+            BeforeEach {
+                $permissionPath = $targetPath + '.permissions'
+                Set-Content -Path $permissionPath -Value @('alice=read', 'bob=write', 'mallory=write')
+            }
+
+            It 'Should ignore a permission that the configuration does not list' {
+                $group.Permissions = New-Permission -Value @('bob=write', 'alice=read')
+
+                $group.Test() | Should-BeTrue
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 0
+            }
+
+            It 'Should add a missing permission and keep the others' {
+                $group.Permissions = New-Permission -Value @('alice=read', 'carol=read')
+
+                $group.Test() | Should-BeFalse
+                $group.Set()
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 1
+                Get-Content -Path $permissionPath |
+                    Should-BeCollection -Expected @('alice=read', 'bob=write', 'mallory=write', 'carol=read')
+                $group.Test() | Should-BeTrue
+            }
+
+            It 'Should remove the permissions that the configuration does not list with a purge' {
+                $group._purge = $true
+                $group.Permissions = New-Permission -Value @('bob=write', 'alice=read')
+
+                $group.Test() | Should-BeFalse
+                $group.Set()
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 1
+                Get-Content -Path $permissionPath | Should-BeCollection -Expected @('alice=read', 'bob=write')
+                $group.Test() | Should-BeTrue
+            }
+
+            It 'Should replace a permission that has another access with a purge' {
+                $group._purge = $true
+                $group.Permissions = New-Permission -Value @('alice=write', 'bob=write', 'mallory=write')
+
+                $group.Set()
+
+                Get-Content -Path $permissionPath |
+                    Should-BeCollection -Expected @('bob=write', 'mallory=write', 'alice=write')
+                $group.Test() | Should-BeTrue
+            }
+        }    }
 
     Context 'When a resource supports export' {
         It 'Should return all settings as instances of the concrete resource' {

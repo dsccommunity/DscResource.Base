@@ -48,7 +48,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Show how to add `_purge` to a resource that manages a list and how to
     use `GetListChange()` in `Modify()`. Compare `Members` and `_purge`
     with `Members`, `MembersToInclude` and `MembersToExclude`. State that
-    `_purge` isn't supported with PowerShell DSC.
+    `_purge` isn't supported with PowerShell DSC. Explain which interfaces
+    the class of an entry needs in a list of objects.
+  - Warn that the Windows LCM can't register a resource class that declares
+    `_exist` and recommend `Ensure` for a resource that must also work
+    with it
+    ([issue #80](https://github.com/dsccommunity/DscResource.Base/issues/80)).
   - Show how to register a resource and export it with PowerShell or
     `dsc`. Explain how the PowerShell adapter calls the static `Export()`
     methods, which properties to pass to `NewExportInstance()` and how to

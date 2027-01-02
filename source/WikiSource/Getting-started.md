@@ -106,11 +106,39 @@ e.g. `$Ensure = [Ensure]:Present`.
 $Ensure
 ```
 
+Use `Ensure` if the resource must also work with the Windows Local
+Configuration Manager (LCM). See
+[Do you need to support the Windows LCM?](#do-you-need-to-support-the-windows-lcm)
+
 ### \_exist
 
 _Microsoft DSC_ uses the canonical property `_exist` to describe whether an
 object should exist. Use it instead of `Ensure` in new resources written for
 _Microsoft DSC_. Existing resources can keep `Ensure`. Declare only one of them.
+
+#### Do you need to support the Windows LCM?
+
+Use `_exist` for new resources that target only _Microsoft DSC_. If the
+same resource must also work with the Windows Local Configuration Manager
+(LCM), use `Ensure` for now.
+
+- The LCM can't register a resource class that declares `_exist`. It stops
+  with the error `PowerShell Desired State Configuration failed to register
+  MOF classes` before it calls `Test()`.
+- Leaving `_exist` out of the configuration doesn't help if the class
+  declares it.
+- Windows PowerShell 5.1 still compiles the configuration, so a MOF file
+  doesn't show that the resource works.
+
+To check a resource, run `Test-DscConfiguration -ReferenceConfiguration`
+with the compiled MOF file on a Windows test machine. Calling the class
+methods directly or running `dsc config set` doesn't test the registration
+in the LCM.
+
+The same applies to [`_purge`](#_purge), because the cause is the leading
+underscore in the name.
+
+#### Declare \_exist
 
 ```powershell
 [DscProperty()]
@@ -252,17 +280,25 @@ entries that exist on the system but aren't in the configuration.
 | `true`                | Removed                                     |
 | `false`, or left out  | Ignored                                     |
 
-Declare the property and name the lists it applies to in the constructor:
+Declare the property `_purge` in the resource class. Keep the name in
+lowercase with the leading underscore. Don't make the property mandatory
+and don't give it a default value.
+
+```powershell
+# Applies to Members.
+[DscProperty()]
+[Nullable[System.Boolean]]
+$_purge
+```
+
+Declaring `_purge` alone changes nothing. The resource opts in by naming
+the lists that `_purge` applies to in
+[`PurgeProperties`](#purgeproperties) in the constructor:
 
 ```powershell
 [DscProperty()]
 [System.String[]]
 $Members
-
-# Applies to Members.
-[DscProperty()]
-[Nullable[System.Boolean]]
-$_purge
 
 MyDscResource () : base ($PSScriptRoot)
 {
@@ -270,10 +306,7 @@ MyDscResource () : base ($PSScriptRoot)
 }
 ```
 
-Keep the name in lowercase with the leading underscore. Don't make the
-property mandatory and don't give it a default value.
-
-The base class then does the following:
+For the lists in `PurgeProperties`, the base class then does the following:
 
 - It never compares `_purge`, never passes it to `Modify()` and never
   returns it from `Get()`.
@@ -370,20 +403,80 @@ resources:
         - mallory
 ```
 
+The base class doesn't check whether `Members` and `MembersToExclude` fit
+together. Do that in `AssertProperties()` of the resource:
+
+- With `_purge` set to `true`, `Members` already says exactly who the
+  members are. Reject a configuration that also sets `MembersToExclude`,
+  as the classic resources do for `Members`.
+- Without a purge, `Members` works like `MembersToInclude`, so it can be
+  combined with `MembersToExclude`. Reject a configuration that names the
+  same entry in both.
+
 > [!IMPORTANT]
 > Adding `Members` to `PurgeProperties` in an existing resource changes
 > what `Members` means when `_purge` is left out, from "only these" to "at
 > least these". That is a breaking change for the resource.
 
-`_purge` works for lists of simple values, such as strings and numbers. A
-list that isn't in `PurgeProperties` is compared as before: every entry
+A list that isn't in `PurgeProperties` is compared as before: every entry
 must match. Say in the documentation of your resource which properties
 `_purge` applies to.
+
+#### Types of the entries
+
+`_purge` works for lists of simple values, such as strings and numbers. It
+also works for a list of objects of a class, if the base class can tell
+whether two entries are equal and can sort them. The class of the entries
+must implement both interfaces:
+
+| Interface                    | Without it                                 |
+| ---------------------------- | ------------------------------------------ |
+| `System.IEquatable[Object]`  | The list is never in the desired state.    |
+| `System.IComparable`         | The order of the entries matters.          |
+
+```powershell
+class MyPermission : IComparable, System.IEquatable[Object]
+{
+    [DscProperty()]
+    [System.String]
+    $Name
+
+    [DscProperty()]
+    [System.String]
+    $Access
+
+    [System.Boolean] Equals([System.Object] $object)
+    {
+        return $object -is [MyPermission] -and
+            $object.Name -eq $this.Name -and
+            $object.Access -eq $this.Access
+    }
+
+    [System.Int32] CompareTo([System.Object] $object)
+    {
+        return [System.String]::Compare($this.ToString(), [System.String] $object)
+    }
+
+    [System.String] ToString()
+    {
+        return '{0}={1}' -f $this.Name, $this.Access
+    }
+}
+```
+
+Two entries are equal only if `Equals()` says so. An entry with the same
+`Name` and another `Access` is a different entry: `GetListChange()` returns
+the desired one in `Add` and, with a purge, the current one in `Remove`.
+
+A list of objects of a class without these interfaces is not supported.
 
 > [!IMPORTANT]
 > `_purge` is part of the _Microsoft DSC_ schema and, like `_exist`, is
 > only supported with _Microsoft DSC_. It isn't supported with PowerShell
-> DSC (PSDSC). A resource that must also work with PSDSC keeps `Members`,
+> DSC (PSDSC): the Windows LCM can't register a resource class that
+> declares a property with a leading underscore. See
+> [Do you need to support the Windows LCM?](#do-you-need-to-support-the-windows-lcm)
+> A resource that must also work with PSDSC keeps `Members`,
 > `MembersToInclude` and `MembersToExclude` instead.
 
 > [!NOTE]
@@ -469,6 +562,11 @@ This is in the format of a list of strings.
 
 `PurgeProperties` names the list properties that the canonical property
 [`_purge`](#_purge) applies to. This is in the format of a list of strings.
+
+It is empty by default. By setting it to one or more properties, the
+resource opts in to the purge functionality for those lists. A list that
+isn't named here is compared as before, also if the resource declares
+`_purge`.
 
 ```powershell
 MyDscResource () : base ($PSScriptRoot)
