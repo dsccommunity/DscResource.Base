@@ -19,6 +19,12 @@ class ResourceBase
     # Property for derived class to set properties that should not be enforced.
     hidden [System.String[]] $ExcludeDscProperties = @()
 
+    <#
+        Property for derived class to set the list properties that the
+        canonical property _purge controls.
+    #>
+    hidden [System.String[]] $PurgeProperties = @()
+
     # Property for holding the properties that are not in desired state.
     hidden [System.Collections.Hashtable[]] $PropertiesNotInDesiredState = @()
 
@@ -275,6 +281,12 @@ class ResourceBase
             $getCurrentStateResult._exist = -not $keyPropertyAddedToCurrentState
         }
 
+        if ($this | Test-DscProperty -Name '_purge')
+        {
+            # The canonical property _purge is write-only, so never return it.
+            $dscResourceObject._purge = $null
+        }
+
         <#
             Returns all enforced properties not in desired state, or $null if
             all enforced properties are in desired state.
@@ -420,6 +432,25 @@ class ResourceBase
         return $currentState
     }
 
+    <#
+        Returns the entries that Modify() must add to and remove from a list
+        property, as a hashtable with the keys Add and Remove. Both are empty
+        if the list is in the desired state. Without a purge, Remove is empty
+        for a property in PurgeProperties.
+    #>
+    hidden [System.Collections.Hashtable] GetListChange([System.String] $propertyName)
+    {
+        # $this.PropertiesNotInDesiredState was set by the Get() method.
+        $difference = @($this.PropertiesNotInDesiredState).Where({ $_ -and $_.Property -eq $propertyName })
+        $expected = @($difference.ExpectedValue).Where({ $null -ne $_ })
+        $actual = @($difference.ActualValue).Where({ $null -ne $_ })
+
+        return @{
+            Add    = @($expected.Where({ $_ -notin $actual }))
+            Remove = @($actual.Where({ $_ -notin $expected }))
+        }
+    }
+
     [System.Boolean] Test()
     {
         Write-Debug -Message ($this.localizedData.TestDesiredState -f $this.GetType().Name)
@@ -454,6 +485,10 @@ class ResourceBase
         If the desired _exist value is $false, compare only _exist. If _exist
         is excluded from comparison, the other properties still apply.
 
+        The canonical property _purge is never compared. Unless it is $true,
+        a list in PurgeProperties differs only if it lacks a desired entry.
+        The expected value is then the current list with the missing entries.
+
         This method should normally not be overridden.
 
         This method is only used by Get().
@@ -462,13 +497,40 @@ class ResourceBase
     {
         # $this.CachedDesiredState was set by the Get() method.
         $desiredState = $this.CachedDesiredState
-        $excludedProperties = @(($excludeProperties + $this.ExcludeDscProperties) | Sort-Object -Unique)
+        # _purge changes how lists are compared. It is never a state of its own.
+        $excludedProperties = @(($excludeProperties + $this.ExcludeDscProperties + '_purge') | Sort-Object -Unique)
 
         # Narrow the comparison without changing the cached properties.
         if ($desiredState.ContainsKey('_exist') -and -not $desiredState._exist -and '_exist' -notin $excludedProperties)
         {
             $desiredState = @{
                 _exist = $false
+            }
+        }
+
+        $purge = $desiredState['_purge'] -eq $true
+
+        # A resource opts in by naming one or more lists in PurgeProperties.
+        if (-not $purge -and ($null -ne $this.PurgeProperties -and $this.PurgeProperties.Count -gt 0))
+        {
+            # Change a copy, so that the cached properties keep the desired lists.
+            $desiredState = $desiredState.Clone()
+
+            foreach ($name in $this.PurgeProperties)
+            {
+                if ($desiredState.ContainsKey($name) -and $name -notin $excludedProperties)
+                {
+                    # Without a purge, only entries that are missing differ.
+                    $existing = @($currentState.$name).Where({ $null -ne $_ })
+                    $missing = @($desiredState.$name).Where({ $_ -notin $existing })
+                    $listType = $this.GetType().GetProperty($name).PropertyType
+
+                    # Keep the declared type, which is also compared.
+                    $desiredState.$name = [System.Management.Automation.LanguagePrimitives]::ConvertTo(
+                        @($existing) + @($missing),
+                        $listType
+                    )
+                }
             }
         }
 

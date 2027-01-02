@@ -106,11 +106,39 @@ e.g. `$Ensure = [Ensure]:Present`.
 $Ensure
 ```
 
+Use `Ensure` if the resource must also work with the Windows Local
+Configuration Manager (LCM). See
+[Do you need to support the Windows LCM?](#do-you-need-to-support-the-windows-lcm)
+
 ### \_exist
 
 _Microsoft DSC_ uses the canonical property `_exist` to describe whether an
 object should exist. Use it instead of `Ensure` in new resources written for
 _Microsoft DSC_. Existing resources can keep `Ensure`. Declare only one of them.
+
+#### Do you need to support the Windows LCM?
+
+Use `_exist` for new resources that target only _Microsoft DSC_. If the
+same resource must also work with the Windows Local Configuration Manager
+(LCM), use `Ensure` for now.
+
+- The LCM can't register a resource class that declares `_exist`. It stops
+  with the error `PowerShell Desired State Configuration failed to register
+  MOF classes` before it calls `Test()`.
+- Leaving `_exist` out of the configuration doesn't help if the class
+  declares it.
+- Windows PowerShell 5.1 still compiles the configuration, so a MOF file
+  doesn't show that the resource works.
+
+To check a resource, run `Test-DscConfiguration -ReferenceConfiguration`
+with the compiled MOF file on a Windows test machine. Calling the class
+methods directly or running `dsc config set` doesn't test the registration
+in the LCM.
+
+The same applies to [`_purge`](#_purge), because the cause is the leading
+underscore in the name.
+
+#### Declare \_exist
 
 ```powershell
 [DscProperty()]
@@ -241,6 +269,221 @@ resources:
       _exist: false
 ```
 
+### \_purge
+
+_Microsoft DSC_ uses the canonical property `_purge` for a resource that
+manages a list, such as the members of a group. It says what happens to
+entries that exist on the system but aren't in the configuration.
+
+| `_purge`              | Entries that the configuration doesn't list |
+| --------------------- | ------------------------------------------- |
+| `true`                | Removed                                     |
+| `false`, or left out  | Ignored                                     |
+
+Declare the property `_purge` in the resource class. Keep the name in
+lowercase with the leading underscore. Don't make the property mandatory
+and don't give it a default value.
+
+```powershell
+# Applies to Members.
+[DscProperty()]
+[Nullable[System.Boolean]]
+$_purge
+```
+
+Declaring `_purge` alone changes nothing. The resource opts in by naming
+the lists that `_purge` applies to in
+[`PurgeProperties`](#purgeproperties) in the constructor:
+
+```powershell
+[DscProperty()]
+[System.String[]]
+$Members
+
+MyDscResource () : base ($PSScriptRoot)
+{
+    $this.PurgeProperties = @('Members')
+}
+```
+
+For the lists in `PurgeProperties`, the base class then does the following:
+
+- It never compares `_purge`, never passes it to `Modify()` and never
+  returns it from `Get()`.
+- Without a purge, a list differs only if it lacks an entry of the
+  configuration. An empty list changes nothing.
+- With a purge, an entry that the configuration doesn't list is a
+  difference too. An empty list removes every entry.
+- The order of the entries never matters.
+
+In `Modify()`, call [`GetListChange()`](#getlistchange) to get the entries
+to add and to remove:
+
+```powershell
+hidden [void] Modify([System.Collections.Hashtable] $properties)
+{
+    if ($properties.ContainsKey('Members'))
+    {
+        $change = $this.GetListChange('Members')
+
+        foreach ($member in $change.Add)
+        {
+            # Add the member.
+        }
+
+        foreach ($member in $change.Remove)
+        {
+            # Remove the member.
+        }
+    }
+}
+```
+
+#### Members, MembersToInclude and MembersToExclude
+
+Many PSDSC resources manage a list with three properties: `Members`,
+`MembersToInclude` and `MembersToExclude`. With `Members` in
+`PurgeProperties`, `Members` and `_purge` replace the first two:
+
+<!-- markdownlint-disable MD013 - Table -->
+
+| Classic properties                    | With `_purge`                                 |
+| ------------------------------------- | --------------------------------------------- |
+| `MembersToInclude` (at least these)   | `Members`, with `_purge` left out or `false`  |
+| `Members` (only these, remove others) | `Members`, with `_purge` set to `true`        |
+| `MembersToExclude` (never these)      | Unchanged, still a property of its own        |
+
+<!-- markdownlint-enable MD013 -->
+
+This configuration adds `alice` and `bob` if they are missing and leaves
+every other member alone, like `MembersToInclude`:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: At least these members
+    type: MyModule/MyDscResource
+    properties:
+      name: Operators
+      members:
+        - alice
+        - bob
+```
+
+This configuration also removes every member other than `alice` and `bob`,
+like the classic `Members`:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Only these members
+    type: MyModule/MyDscResource
+    properties:
+      name: Operators
+      members:
+        - alice
+        - bob
+      _purge: true
+```
+
+`_purge` only says what happens to entries that the configuration doesn't
+list. To remove `mallory` and leave the other members alone, a resource
+still needs a property such as `MembersToExclude`. The base class doesn't
+treat that property differently, so the resource handles it as it does
+without `_purge`:
+
+```yaml
+$schema: https://aka.ms/dsc/schemas/v3/bundled/config/document.json
+resources:
+  - name: Never these members
+    type: MyModule/MyDscResource
+    properties:
+      name: Operators
+      membersToExclude:
+        - mallory
+```
+
+The base class doesn't check whether `Members` and `MembersToExclude` fit
+together. Do that in `AssertProperties()` of the resource:
+
+- With `_purge` set to `true`, `Members` already says exactly who the
+  members are. Reject a configuration that also sets `MembersToExclude`,
+  as the classic resources do for `Members`.
+- Without a purge, `Members` works like `MembersToInclude`, so it can be
+  combined with `MembersToExclude`. Reject a configuration that names the
+  same entry in both.
+
+> [!IMPORTANT]
+> Adding `Members` to `PurgeProperties` in an existing resource changes
+> what `Members` means when `_purge` is left out, from "only these" to "at
+> least these". That is a breaking change for the resource.
+
+A list that isn't in `PurgeProperties` is compared as before: every entry
+must match. Say in the documentation of your resource which properties
+`_purge` applies to.
+
+#### Types of the entries
+
+`_purge` works for lists of simple values, such as strings and numbers. It
+also works for a list of objects of a class, if the base class can tell
+whether two entries are equal and can sort them. The class of the entries
+must implement both interfaces:
+
+| Interface                    | Without it                                 |
+| ---------------------------- | ------------------------------------------ |
+| `System.IEquatable[Object]`  | The list is never in the desired state.    |
+| `System.IComparable`         | The order of the entries matters.          |
+
+```powershell
+class MyPermission : IComparable, System.IEquatable[Object]
+{
+    [DscProperty()]
+    [System.String]
+    $Name
+
+    [DscProperty()]
+    [System.String]
+    $Access
+
+    [System.Boolean] Equals([System.Object] $object)
+    {
+        return $object -is [MyPermission] -and
+            $object.Name -eq $this.Name -and
+            $object.Access -eq $this.Access
+    }
+
+    [System.Int32] CompareTo([System.Object] $object)
+    {
+        return [System.String]::Compare($this.ToString(), [System.String] $object)
+    }
+
+    [System.String] ToString()
+    {
+        return '{0}={1}' -f $this.Name, $this.Access
+    }
+}
+```
+
+Two entries are equal only if `Equals()` says so. An entry with the same
+`Name` and another `Access` is a different entry: `GetListChange()` returns
+the desired one in `Add` and, with a purge, the current one in `Remove`.
+
+A list of objects of a class without these interfaces is not supported.
+
+> [!IMPORTANT]
+> `_purge` is part of the _Microsoft DSC_ schema and, like `_exist`, is
+> only supported with _Microsoft DSC_. It isn't supported with PowerShell
+> DSC (PSDSC): the Windows LCM can't register a resource class that
+> declares a property with a leading underscore. See
+> [Do you need to support the Windows LCM?](#do-you-need-to-support-the-windows-lcm)
+> A resource that must also work with PSDSC keeps `Members`,
+> `MembersToInclude` and `MembersToExclude` instead.
+
+> [!NOTE]
+> `dsc config test` can list `_purge` under `differingProperties` for a
+> resource that is in the desired state. _Microsoft DSC_ builds that list
+> itself. Read `inDesiredState` for the result of the resource.
+
 ### Reasons
 
 The base class will populate the `Reasons` property if the actual state does not
@@ -315,6 +558,23 @@ This is in the format of a list of strings.
     }
 ```
 
+#### PurgeProperties
+
+`PurgeProperties` names the list properties that the canonical property
+[`_purge`](#_purge) applies to. This is in the format of a list of strings.
+
+It is empty by default. By setting it to one or more properties, the
+resource opts in to the purge functionality for those lists. A list that
+isn't named here is compared as before, also if the resource declares
+`_purge`.
+
+```powershell
+MyDscResource () : base ($PSScriptRoot)
+{
+    $this.PurgeProperties = @('Members')
+}
+```
+
 #### FeatureOptionalEnums
 
 `FeatureOptionalEnums` when enabled will allow the use of Enums for optional
@@ -356,7 +616,8 @@ class MyDscResource : ResourceBase
 The two methods you must implement which are `GetCurrentState()` and `Modify()`.
 There are two optional methods which you may use these are `AssertProperties()` and
 `NormalizeProperties()`. For _Microsoft DSC_, `GetSetResult()` returns the
-result of the static `Set()` methods, with what-if.
+result of the static `Set()` methods, with what-if. `GetListChange()`
+returns the entries to add to and remove from a list.
 
 ### GetCurrentState
 
@@ -406,6 +667,23 @@ Example uses:
 
 - Formatting a file path
 - Formatting a URL
+
+### GetListChange
+
+Call this method in `Modify()` with the name of a list property. It
+returns a hashtable with two lists:
+
+- `Add` holds the entries that the system lacks.
+- `Remove` holds the entries that the system must lose.
+
+Both are empty if the list is in the desired state. For a property in
+`PurgeProperties`, `Remove` is empty unless the configuration sets
+[`_purge`](#_purge) to `true`. The method also works for a list that isn't
+in `PurgeProperties`.
+
+```powershell
+$change = $this.GetListChange('Members')
+```
 
 ### GetSetResult
 

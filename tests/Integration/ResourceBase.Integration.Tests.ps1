@@ -719,6 +719,160 @@ Describe 'ResourceBase' {
         }
     }
 
+    Context 'When a resource declares _purge' {
+        BeforeAll {
+            $groupPath = "$PSScriptRoot/Fixtures/ExampleGroup/ExampleGroup.psm1"
+            $groupModule = Import-Module -Name $groupPath -PassThru -ErrorAction 'Stop'
+            $groupType = & $groupModule { [ExampleGroup] }
+        }
+
+        AfterAll {
+            $groupModule | Remove-Module -Force -ErrorAction 'Stop'
+        }
+
+        BeforeEach {
+            $targetPath = Join-Path -Path $TestDrive -ChildPath 'ExampleGroup.txt'
+            Set-Content -Path $targetPath -Value @('alice', 'bob', 'mallory')
+
+            $group = $groupType::new()
+            $group.Path = $targetPath
+        }
+
+        Context 'When the configuration omits _purge' {
+            It 'Should ignore a member that the configuration does not list' {
+                $group.Members = @('bob', 'alice')
+
+                $group.Test() | Should-BeTrue
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 0
+                Get-Content -Path $targetPath | Should-BeCollection -Expected @('alice', 'bob', 'mallory')
+            }
+
+            It 'Should add a missing member and keep the others' {
+                $group.Members = @('alice', 'carol')
+
+                $group.Test() | Should-BeFalse
+                $group.Set()
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 1
+                Get-Content -Path $targetPath | Should-BeCollection -Expected @('alice', 'bob', 'mallory', 'carol')
+                $group.Get().Members | Should-BeCollection -Expected @('alice', 'bob', 'mallory', 'carol')
+                $group.Test() | Should-BeTrue
+            }
+        }
+
+        Context 'When the configuration sets _purge to true' {
+            BeforeEach {
+                $group._purge = $true
+            }
+
+            It 'Should remove the members that the configuration does not list' {
+                $group.Members = @('carol', 'alice')
+
+                $group.Test() | Should-BeFalse
+                $group.Set()
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 1
+                Get-Content -Path $targetPath | Should-BeCollection -Expected @('alice', 'carol')
+                $group.Test() | Should-BeTrue
+            }
+
+            It 'Should remove every member for an empty list' {
+                $group.Members = @()
+
+                $group.Set()
+
+                Get-Content -Path $targetPath | Should-BeCollection -Count 0
+                $group.Test() | Should-BeTrue
+            }
+
+            It 'Should not return _purge from Get()' {
+                $group.Members = @('alice')
+
+                Should-BeNull -Actual $group.Get()._purge
+            }
+        }
+
+        Context 'When the list holds objects of a class' {
+            BeforeAll {
+                $permissionType = & $groupModule { [ExampleGroupPermission] }
+
+                function New-Permission
+                {
+                    param
+                    (
+                        [Parameter(Mandatory = $true)]
+                        [System.String[]]
+                        $Value
+                    )
+
+                    foreach ($item in $Value)
+                    {
+                        $name, $access = $item -split '=', 2
+
+                        @{
+                            Name   = $name
+                            Access = $access
+                        } -as $permissionType
+                    }
+                }
+            }
+
+            BeforeEach {
+                $permissionPath = $targetPath + '.permissions'
+                Set-Content -Path $permissionPath -Value @('alice=read', 'bob=write', 'mallory=write')
+            }
+
+            It 'Should ignore a permission that the configuration does not list' {
+                $group.Permissions = New-Permission -Value @('bob=write', 'alice=read')
+
+                $group.Test() | Should-BeTrue
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 0
+            }
+
+            It 'Should add a missing permission and keep the others' {
+                $group.Permissions = New-Permission -Value @('alice=read', 'carol=read')
+
+                $group.Test() | Should-BeFalse
+                $group.Set()
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 1
+                Get-Content -Path $permissionPath |
+                    Should-BeCollection -Expected @('alice=read', 'bob=write', 'mallory=write', 'carol=read')
+                $group.Test() | Should-BeTrue
+            }
+
+            It 'Should remove the permissions that the configuration does not list with a purge' {
+                $group._purge = $true
+                $group.Permissions = New-Permission -Value @('bob=write', 'alice=read')
+
+                $group.Test() | Should-BeFalse
+                $group.Set()
+                $group.Set()
+
+                $group.WriteCount | Should-Be -Expected 1
+                Get-Content -Path $permissionPath | Should-BeCollection -Expected @('alice=read', 'bob=write')
+                $group.Test() | Should-BeTrue
+            }
+
+            It 'Should replace a permission that has another access with a purge' {
+                $group._purge = $true
+                $group.Permissions = New-Permission -Value @('alice=write', 'bob=write', 'mallory=write')
+
+                $group.Set()
+
+                Get-Content -Path $permissionPath |
+                    Should-BeCollection -Expected @('bob=write', 'mallory=write', 'alice=write')
+                $group.Test() | Should-BeTrue
+            }
+        }    }
+
     Context 'When a resource supports export' {
         It 'Should return all settings as instances of the concrete resource' {
             $settings = $resourceType::Export()
